@@ -1,0 +1,287 @@
+[
+  {
+    "id": "01_minimal_white",
+    "name": "ミニマル ホワイト",
+    "file": "01_minimal_white.pptx",
+    "style": "Yu Gothic / 白×黒のスイス風",
+    "description": "白×黒のスイス風。水平罫線と余白で整える。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "02_corporate_navy",
+    "name": "コーポレート ネイビー",
+    "file": "02_corporate_navy.pptx",
+    "style": "Yu Gothic / ネイビー×ブルーの分割パネル",
+    "description": "ネイビー×ブルーの分割パネル。堅実な提案向け。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "03_editorial_terracotta",
+    "name": "エディトリアル テラコッタ",
+    "file": "03_editorial_terracotta.pptx",
+    "style": "Yu Mincho / 暖色ペーパー×テラコッタの serif 見出しコラム",
+    "description": "暖色ペーパー×テラコッタの serif 見出しコラム。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "04_botanical_sage",
+    "name": "ボタニカル セージ",
+    "file": "04_botanical_sage.pptx",
+    "style": "Yu Gothic / クリーム×深緑",
+    "description": "クリーム×深緑。楕円リーフと柔らかな面構成。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "05_midnight_tech",
+    "name": "ミッドナイト テック",
+    "file": "05_midnight_tech.pptx",
+    "style": "Yu Gothic / 深夜ネイビー×シアンの幾何グリッド",
+    "description": "深夜ネイビー×シアンの幾何グリッド。暗背景。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "06_bold_coral",
+    "name": "ボールド コーラル",
+    "file": "06_bold_coral.pptx",
+    "style": "Yu Gothic / クリーム×コーラルの大円と色面ブロック",
+    "description": "クリーム×コーラルの大円と色面ブロック。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "07_luxury_charcoal",
+    "name": "ラグジュアリー チャコール",
+    "file": "07_luxury_charcoal.pptx",
+    "style": "Yu Mincho / チャコール×真鍮の細枠と serif 見出し",
+    "description": "チャコール×真鍮の細枠と serif 見出し。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "08_ocean_blue",
+    "name": "オーシャン ブルー",
+    "file": "08_ocean_blue.pptx",
+    "style": "Yu Gothic / 白×コバルトの重なる帯と円",
+    "description": "白×コバルトの重なる帯と円。爽やかな reports 向け。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "09_playful_lilac",
+    "name": "プレイフル ライラック",
+    "file": "09_playful_lilac.pptx",
+    "style": "Yu Gothic / 淡ライラック×黄の角丸カードとドット",
+    "description": "淡ライラック×黄の角丸カードとドット。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "10_japanese_ink",
+    "name": "ジャパニーズ インク",
+    "file": "10_japanese_ink.pptx",
+    "style": "Yu Mincho / 生成り×墨×朱の縦罫",
+    "description": "生成り×墨×朱の縦罫。和の編集組版。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "11_calm_clinic",
+    "name": "カーム クリニック",
+    "file": "11_calm_clinic.pptx",
+    "style": "Yu Gothic / 白×ティールの清潔な面構成",
+    "description": "白×ティールの清潔な面構成。医療・公共向けで読みやすい。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "12_startup_pitch",
+    "name": "スタートアップ ピッチ",
+    "file": "12_startup_pitch.pptx",
+    "style": "Yu Gothic / 黒×ライムの高コントラスト",
+    "description": "黒×ライムの高コントラスト。大きな数字で押し切るピッチ向け。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "13_academic_burgundy",
+    "name": "アカデミック バーガンディ",
+    "file": "13_academic_burgundy.pptx",
+    "style": "Yu Mincho / 象牙白×ワインレッドの端正な serif 見出し",
+    "description": "象牙白×ワインレッドの端正な serif 見出し。学術・研究発表向け。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "14_friendly_classroom",
+    "name": "フレンドリー クラスルーム",
+    "file": "14_friendly_classroom.pptx",
+    "style": "Yu Gothic / 淡いクリーム×グリーンと陽だまりの黄",
+    "description": "淡いクリーム×グリーンと陽だまりの黄。教育・研修向けで親しみやすい。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "15_sakura_spring",
+    "name": "サクラ スプリング",
+    "file": "15_sakura_spring.pptx",
+    "style": "Yu Gothic / 桜色×プラムの柔らかな色面",
+    "description": "桜色×プラムの柔らかな色面。春・新年度・暮らしの企画向け。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  }
+]

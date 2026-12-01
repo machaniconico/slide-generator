@@ -1,0 +1,13 @@
+/* 書体プレビュー用の同梱フォント(JIS X 0208 サブセットの woff2、SIL OFL 1.1。ライセンスは fonts/licenses/)。
+   "SG " 付きの別名で宣言しているので、UI 本体の書体には影響しない。ブラウザは使われた書体だけ取得する(font-display: swap)。 */
+@font-face { font-family: "SG Noto Sans JP"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/NotoSansJP-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG Noto Sans JP"; font-weight: 700; font-style: normal; font-display: swap; src: url("fonts/NotoSansJP-Bold.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG Shippori Mincho"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/ShipporiMincho-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG Shippori Mincho"; font-weight: 700; font-style: normal; font-display: swap; src: url("fonts/ShipporiMincho-Bold.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG Zen Maru Gothic"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/ZenMaruGothic-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG Zen Maru Gothic"; font-weight: 700; font-style: normal; font-display: swap; src: url("fonts/ZenMaruGothic-Bold.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG Rounded Mplus 1c"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/MPLUSRounded1c-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG Rounded Mplus 1c"; font-weight: 700; font-style: normal; font-display: swap; src: url("fonts/MPLUSRounded1c-Bold.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG Dela Gothic One"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/DelaGothicOne-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG BIZ UDPGothic"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/BIZUDPGothic-Regular.subset.woff2") format("woff2"); }
+@font-face { font-family: "SG BIZ UDPGothic"; font-weight: 700; font-style: normal; font-display: swap; src: url("fonts/BIZUDPGothic-Bold.subset.woff2") format("woff2"); }

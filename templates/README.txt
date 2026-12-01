@@ -1,3 +1,9 @@
+ネイティブテンプレートは README.md に一覧・プレビュー・使い方があります。
+旧テンプレ(Bold Isometric SEO Strategy Marketing Presentation / One Page Business Case Report)は同梱しません。
+手元にある場合は templates/ に置けば従来どおり使えます(.gitignore 済みで commit されません)。
+以下は従来の外部テンプレート収集用メモです。
+任意のPPTXを置くだけではJSON生成に対応しません。
+
 ===================================
   テンプレート用 .pptx をここに置いてください
 ===================================

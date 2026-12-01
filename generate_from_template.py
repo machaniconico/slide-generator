@@ -3,19 +3,32 @@
 テンプレ内のテキストを差し替えてコンテンツを流し込む
 """
 
+import bisect
 import copy
+import json
+import logging
+import math
 import os
 import random
 import subprocess
 import sys
+import unicodedata
+import zipfile
 from pptx import Presentation
 from pptx.util import Pt
 from pptx.dml.color import RGBColor
+from pptx.exc import PackageNotFoundError
 
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-TEMPLATES_DIR = os.path.join(_SCRIPT_DIR, "templates")
+# 環境変数 SLIDEGEN_TEMPLATES_DIR でテンプレートの置き場所を差し替えられる（検証・配布用）
+TEMPLATES_DIR = os.environ.get("SLIDEGEN_TEMPLATES_DIR") or os.path.join(_SCRIPT_DIR, "templates")
 OUTPUT_DIR = _SCRIPT_DIR
+
+logger = logging.getLogger(__name__)
+
+# 自動縮小の下限（pt）。これ未満には縮めず、収まらなければ警告する
+MIN_FONT_PT = 10
 
 # フィールド別デフォルトフォントサイズ
 # テンプレートのテキストボックス実測値から算出
@@ -43,20 +56,72 @@ FIELD_FONT_SIZES = {
     "closing_quote": Pt(48),        # box 994×318  → 20字: 960<994, h:62<318 ✓
 }
 
-# === フォントスタイル（10種類） ===
-# Windows標準搭載フォントのみ使用
+# === フォントスタイル（16種類） ===
+# heading / body / *_bold が PPTX の書体指定(latin・ea の両方に heading / body の名前が入る)。
+# 追加キー(Web プレビューと案内用。PPTX 出力には影響しない):
+#   source:       "windows"(Windows 標準) | "mac_windows"(Windows 標準 + Office for Mac) | "bundled"(同梱・要インストール)
+#   css_heading / css_body: プレビュー用 font-family スタック("SG " 付きは web/static/fonts.css の @font-face。UI 本体の書体に影響させないための別名)
+#   files:        同梱の TTF(fonts/ 配下)。windows / mac_windows は []
+# 先頭 10 種(既定・乱択の対象)の name / heading / body / bold は互換のため変更しない。
+_CSS_YUGOTHIC = '"Yu Gothic", "YuGothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif'
+_CSS_YUMINCHO = '"Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif JP", serif'
+_CSS_MEIRYO = '"Meiryo", "メイリオ", "Hiragino Sans", "Noto Sans JP", sans-serif'
+_CSS_BIZUDP = '"SG BIZ UDPGothic", "BIZ UDPGothic", "BIZ UDPゴシック", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif'
+_CSS_UDDIGI = '"UD Digi Kyokasho NK-R", "UDデジタル教科書体 NK-R", "Hiragino Maru Gothic ProN", "Zen Maru Gothic", sans-serif'
+_CSS_UDDIGI_B = '"UD Digi Kyokasho NK-B", "UDデジタル教科書体 NK-B", "Hiragino Maru Gothic ProN", "Zen Maru Gothic", sans-serif'
+_CSS_NOTO = '"SG Noto Sans JP", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif'
+_CSS_SHIPPORI = '"SG Shippori Mincho", "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif'
+_CSS_ZENMARU = '"SG Zen Maru Gothic", "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif'
+_CSS_MPLUS = '"SG Rounded Mplus 1c", "Rounded Mplus 1c", "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif'
+_CSS_DELA = '"SG Dela Gothic One", "Dela Gothic One", "Hiragino Sans", "Yu Gothic", sans-serif'
+_CSS_BIZUDP_BUNDLED = '"SG BIZ UDPGothic", "BIZ UDPGothic", "BIZ UDPゴシック", "Hiragino Sans", "Yu Gothic", sans-serif'
+
 FONT_STYLES = [
-    {"name": "シンプル",         "heading": "游ゴシック Medium", "body": "游ゴシック",        "heading_bold": False, "body_bold": False},
-    {"name": "アーティスティック", "heading": "游明朝 Demibold",   "body": "游明朝",            "heading_bold": False, "body_bold": False},
-    {"name": "コーポレート",     "heading": "BIZ UDPGothic",     "body": "BIZ UDPGothic",     "heading_bold": True,  "body_bold": False},
-    {"name": "カジュアル",       "heading": "メイリオ",           "body": "メイリオ",           "heading_bold": False, "body_bold": False},
-    {"name": "フォーマル",       "heading": "游明朝",            "body": "游ゴシック",        "heading_bold": False, "body_bold": False},
-    {"name": "テック",           "heading": "BIZ UDPGothic",     "body": "游ゴシック",        "heading_bold": True,  "body_bold": False},
-    {"name": "ナチュラル",       "heading": "游ゴシック Light",   "body": "游ゴシック Light",   "heading_bold": False, "body_bold": False},
-    {"name": "ボールド",         "heading": "メイリオ",           "body": "游ゴシック Medium", "heading_bold": True,  "body_bold": False},
-    {"name": "ソフト",           "heading": "UDデジタル教科書体 NK-B", "body": "UDデジタル教科書体 NK-R", "heading_bold": False, "body_bold": False},
-    {"name": "ミニマル",         "heading": "游ゴシック",        "body": "游ゴシック",        "heading_bold": False, "body_bold": False},
+    {"name": "シンプル",         "heading": "游ゴシック Medium", "body": "游ゴシック",        "heading_bold": False, "body_bold": False,
+     "source": "mac_windows", "css_heading": _CSS_YUGOTHIC, "css_body": _CSS_YUGOTHIC, "files": []},
+    {"name": "アーティスティック", "heading": "游明朝 Demibold",   "body": "游明朝",            "heading_bold": False, "body_bold": False,
+     "source": "mac_windows", "css_heading": _CSS_YUMINCHO, "css_body": _CSS_YUMINCHO, "files": []},
+    {"name": "コーポレート",     "heading": "BIZ UDPGothic",     "body": "BIZ UDPGothic",     "heading_bold": True,  "body_bold": False,
+     "source": "windows", "css_heading": _CSS_BIZUDP, "css_body": _CSS_BIZUDP, "files": []},
+    {"name": "カジュアル",       "heading": "メイリオ",           "body": "メイリオ",           "heading_bold": False, "body_bold": False,
+     "source": "windows", "css_heading": _CSS_MEIRYO, "css_body": _CSS_MEIRYO, "files": []},
+    {"name": "フォーマル",       "heading": "游明朝",            "body": "游ゴシック",        "heading_bold": False, "body_bold": False,
+     "source": "mac_windows", "css_heading": _CSS_YUMINCHO, "css_body": _CSS_YUGOTHIC, "files": []},
+    {"name": "テック",           "heading": "BIZ UDPGothic",     "body": "游ゴシック",        "heading_bold": True,  "body_bold": False,
+     "source": "windows", "css_heading": _CSS_BIZUDP, "css_body": _CSS_YUGOTHIC, "files": []},
+    {"name": "ナチュラル",       "heading": "游ゴシック Light",   "body": "游ゴシック Light",   "heading_bold": False, "body_bold": False,
+     "source": "mac_windows", "css_heading": _CSS_YUGOTHIC, "css_body": _CSS_YUGOTHIC, "files": []},
+    {"name": "ボールド",         "heading": "メイリオ",           "body": "游ゴシック Medium", "heading_bold": True,  "body_bold": False,
+     "source": "windows", "css_heading": _CSS_MEIRYO, "css_body": _CSS_YUGOTHIC, "files": []},
+    {"name": "ソフト",           "heading": "UDデジタル教科書体 NK-B", "body": "UDデジタル教科書体 NK-R", "heading_bold": False, "body_bold": False,
+     "source": "windows", "css_heading": _CSS_UDDIGI_B, "css_body": _CSS_UDDIGI, "files": []},
+    {"name": "ミニマル",         "heading": "游ゴシック",        "body": "游ゴシック",        "heading_bold": False, "body_bold": False,
+     "source": "mac_windows", "css_heading": _CSS_YUGOTHIC, "css_body": _CSS_YUGOTHIC, "files": []},
+    # 以下 6 種は SIL OFL 1.1 の同梱書体(fonts/ の TTF を利用者がインストール)。
+    # PPTX に入れる名前は TTF の英語 family 名。M PLUS Rounded 1c は Google Fonts 版の仕様で "Rounded Mplus 1c"。
+    # Bold は別名にせず b=1(Regular と Bold が同じ family 名)。ExtraBold は使わない。
+    {"name": "モダン",     "heading": "Noto Sans JP",    "body": "Noto Sans JP",    "heading_bold": True,  "body_bold": False,
+     "source": "bundled", "css_heading": _CSS_NOTO, "css_body": _CSS_NOTO,
+     "files": ["NotoSansJP-Regular.ttf", "NotoSansJP-Bold.ttf"]},
+    {"name": "上品",       "heading": "Shippori Mincho", "body": "Shippori Mincho", "heading_bold": True,  "body_bold": False,
+     "source": "bundled", "css_heading": _CSS_SHIPPORI, "css_body": _CSS_SHIPPORI,
+     "files": ["ShipporiMincho-Regular.ttf", "ShipporiMincho-Bold.ttf"]},
+    {"name": "丸ゴシック", "heading": "Zen Maru Gothic", "body": "Zen Maru Gothic", "heading_bold": True,  "body_bold": False,
+     "source": "bundled", "css_heading": _CSS_ZENMARU, "css_body": _CSS_ZENMARU,
+     "files": ["ZenMaruGothic-Regular.ttf", "ZenMaruGothic-Bold.ttf"]},
+    {"name": "ポップ",     "heading": "Rounded Mplus 1c", "body": "Rounded Mplus 1c", "heading_bold": True, "body_bold": False,
+     "source": "bundled", "css_heading": _CSS_MPLUS, "css_body": _CSS_MPLUS,
+     "files": ["MPLUSRounded1c-Regular.ttf", "MPLUSRounded1c-Bold.ttf"]},
+    # Dela Gothic One は単一ウェイトの極太。b=1 にすると疑似太字で崩れるので heading_bold は False
+    {"name": "インパクト", "heading": "Dela Gothic One", "body": "Noto Sans JP",    "heading_bold": False, "body_bold": False,
+     "source": "bundled", "css_heading": _CSS_DELA, "css_body": _CSS_NOTO,
+     "files": ["DelaGothicOne-Regular.ttf", "NotoSansJP-Regular.ttf"]},
+    {"name": "読みやすさ(UD)", "heading": "BIZ UDPGothic", "body": "BIZ UDPGothic", "heading_bold": True, "body_bold": False,
+     "source": "bundled", "css_heading": _CSS_BIZUDP_BUNDLED, "css_body": _CSS_BIZUDP_BUNDLED,
+     "files": ["BIZUDPGothic-Regular.ttf", "BIZUDPGothic-Bold.ttf"]},
 ]
+# 乱択(--random / seed)の対象は従来の先頭 10 種のまま(seed 指定時の出力を変えない)
+_LEGACY_FONT_STYLE_COUNT = 10
 
 # === 配色パターン（10種類） ===
 # ライトテーマ前提: heading=濃い色, accent=鮮やかな差し色, body=ダークグレー
@@ -75,6 +140,7 @@ COLOR_PALETTES = [
 
 # フィールドタイプ → ロール（フォント・カラー両方で参照）
 FIELD_STYLE_ROLE = {
+    "section_number": "accent",
     "title_top": "heading",
     "title_mid": "heading",
     "title_bottom": "heading",
@@ -152,28 +218,76 @@ def _get_style_color(field_type, original_color):
     return original_color
 
 
+LEGACY_TEMPLATE = "Bold Isometric SEO Strategy Marketing Presentation.pptx"
+UNSUPPORTED_TEMPLATES = {"One Page Business Case Report.pptx"}
+
+
+def _is_native_file(path):
+    """Marked native template (keywords == NATIVE_MARKER)か判定"""
+    from native_templates import NATIVE_MARKER
+    try:
+        prs = Presentation(path)
+        kw = (prs.core_properties.keywords or "").strip()
+        return kw == NATIVE_MARKER
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, PackageNotFoundError) as e:
+        logger.warning("テンプレートを読み込めないため一覧から除外します: %s (%s)", path, e)
+        return False
+
+
 def list_templates():
-    """利用可能なテンプレート一覧"""
+    """利用可能なテンプレート一覧（対応形式のみ・ソート済み）"""
     templates = []
     for f in os.listdir(TEMPLATES_DIR):
-        if f.endswith(".pptx"):
+        if not f.endswith(".pptx"):
+            continue
+        if f in UNSUPPORTED_TEMPLATES:
+            continue
+        if f == LEGACY_TEMPLATE:
             templates.append(f)
-    return templates
+            continue
+        if _is_native_file(os.path.join(TEMPLATES_DIR, f)):
+            templates.append(f)
+            continue
+        # legacy SEO と marked native のみ対応。それ以外は除外。
+        continue
+    return sorted(templates)
 
 
-def pick_template(name=None):
-    """テンプレートを選択（指定 or ランダム）"""
+def pick_template(name=None, randomize=False, seed=None):
+    """テンプレートを選択。完全一致を部分一致より優先。
+
+    name 省略時は既定（一覧の先頭=ネイティブ10種のいずれか）で固定。
+    randomize=True または seed 指定時のみ乱択（seed で再現可能）。
+    """
     templates = list_templates()
     if not templates:
         raise FileNotFoundError("templates/ にテンプレートがありません")
 
     if name:
+        for t in templates:
+            if t == name:
+                return os.path.join(TEMPLATES_DIR, t)
+        for t in templates:
+            if os.path.splitext(t)[0] == name:
+                return os.path.join(TEMPLATES_DIR, t)
         matches = [t for t in templates if name.lower() in t.lower()]
         if matches:
             return os.path.join(TEMPLATES_DIR, matches[0])
+        # 未対応テンプレの明示選択には有用なエラーを返す
+        all_names = [f for f in os.listdir(TEMPLATES_DIR) if f.endswith(".pptx")]
+        unsupported_hit = [t for t in all_names if name.lower() in t.lower()]
+        if unsupported_hit:
+            raise FileNotFoundError(
+                f"'{name}' は未対応テンプレートです ({unsupported_hit[0]}): "
+                f"この2ページ形式等は content.json 構成に対応していません。"
+            )
         raise FileNotFoundError(f"'{name}' に一致するテンプレートが見つかりません")
 
-    return os.path.join(TEMPLATES_DIR, random.choice(templates))
+    if randomize or seed is not None:
+        return os.path.join(TEMPLATES_DIR, random.Random(seed).choice(templates))
+    # 既定はネイティブ優先で決定的に先頭を返す（従来SEOは明示指定時のみ）
+    native = [t for t in templates if t != LEGACY_TEMPLATE]
+    return os.path.join(TEMPLATES_DIR, (native or templates)[0])
 
 
 def find_textboxes(slide):
@@ -185,27 +299,77 @@ def find_textboxes(slide):
     return result
 
 
-def is_cjk(ch):
-    """文字がCJK（全角）か判定"""
+# 文字幅係数(フォントサイズ比)の唯一の規則は _rule_width_factor。tools/gen_width_table.py がこれを
+# 全コードポイントに適用して data/width_table.json(生成側が引く)と web/static/width_table.js
+# (プレビューが引く)を同じ区間データから書き出す(手で編集しない)。実行時は unicodedata を引かず
+# 同梱表だけを引くので、Python の Unicode 版が違っても生成側とプレビューの幅は一致する。
+# 規則を変えたら `python3 tools/gen_width_table.py` で表を作り直す(tests が表の鮮度を検査する)。
+_EMOJI_RANGES = ((0x1F000, 0x1FAFF), (0x2300, 0x23FF), (0x2600, 0x27BF), (0x2B00, 0x2BFF))
+_SKIN_TONE = (0x1F3FB, 0x1F3FF)
+
+
+def _rule_width_factor(ch):
+    """1 文字の推定幅をフォントサイズ比で返す規則(表の生成専用。実行時は char_width_factor を使う)。
+    上から順に最初に当たった規則を使う。
+
+    1. 幅 0: 一般カテゴリ Mn/Me/Cf(ZWJ・ZWNJ・異体字セレクタ VS1〜VS256 を含む)と絵文字の肌色修飾子
+    2. East Asian Width が W/F = 1.0(Mc も EAW に従う。例: U+302E は W なので 1.0、U+0903 は N なので 0.55)
+    3. East Asian Width が H = 0.5(半角カナ・半角ハングル等)
+    4. 絵文字ブロック(U+1F000〜1FAFF, 2300〜23FF, 2600〜27BF, 2B00〜2BFF)= 1.0。
+       EAW が N/A でも絵文字表示される環境に備えた安全側。ZWJ 連結は構成絵文字ごとに数える
+    5. それ以外 = 0.55。ただし空白・タブ 0.3、.,;:!? 0.35、大文字(str.isupper)0.7
+    """
     cp = ord(ch)
-    return ((0x3000 <= cp <= 0x9FFF) or (0xF900 <= cp <= 0xFAFF)
-            or (0xFF00 <= cp <= 0xFFEF) or (0x2E80 <= cp <= 0x2FFF))
+    if unicodedata.category(ch) in ("Mn", "Me", "Cf") or _SKIN_TONE[0] <= cp <= _SKIN_TONE[1]:
+        return 0.0
+    eaw = unicodedata.east_asian_width(ch)
+    if eaw in ("W", "F"):
+        return 1.0
+    if eaw == "H":
+        return 0.5
+    if any(lo <= cp <= hi for lo, hi in _EMOJI_RANGES):
+        return 1.0
+    if ch in (" ", "\t"):
+        return 0.3
+    if ch in ".,;:!?":
+        return 0.35
+    if ch.isupper():
+        return 0.7
+    return 0.55
+
+
+WIDTH_TABLE_PATH = os.path.join(_SCRIPT_DIR, "data", "width_table.json")
+_width_table = None
+
+
+def _load_width_table():
+    """同梱の文字幅表 (区間開始コードポイント一覧, 係数一覧) を読み込んで返す(初回のみ読む)。"""
+    global _width_table
+    if _width_table is None:
+        try:
+            with open(WIDTH_TABLE_PATH, encoding="utf-8") as f:
+                table = json.load(f)
+            factors = table["factors"]
+            starts = table["starts"]
+            classes = table["classes"]
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise RuntimeError("文字幅表 %s を読み込めません: %s" % (WIDTH_TABLE_PATH, e)) from e
+        _width_table = (starts, [factors[ord(c) - 48] for c in classes])
+    return _width_table
+
+
+def char_width_factor(ch):
+    """1 文字の推定幅をフォントサイズ比で返す。同梱の data/width_table.json を引く
+    (規則は _rule_width_factor。実行環境の unicodedata には依存しない)。"""
+    starts, factors = _load_width_table()
+    return factors[bisect.bisect_right(starts, ord(ch)) - 1]
 
 
 def estimate_text_width(text, font_pt):
-    """テキストの推定幅（pt）を返す"""
+    """テキストの推定幅(pt)。各文字の char_width_factor × font_pt の和(プレビュー側も同じ式)。"""
     width = 0
     for ch in text:
-        if is_cjk(ch):
-            width += font_pt * 1.0   # 全角: ほぼフォントサイズと同じ幅
-        elif ch in (' ', '\t'):
-            width += font_pt * 0.3
-        elif ch in ('.,;:!?'):
-            width += font_pt * 0.35
-        elif ch.isupper():
-            width += font_pt * 0.7   # 大文字は幅広め
-        else:
-            width += font_pt * 0.55  # 小文字・数字
+        width += font_pt * char_width_factor(ch)
     return width
 
 
@@ -247,8 +411,9 @@ def calc_fit_size(shape, text, original_size):
         # 折り返せば収まる → そのまま
         return original_size
 
-    # 収まらない → 二分探索でフィットするサイズを見つける
-    lo, hi = 6, font_pt
+    # 収まらない → 二分探索でフィットするサイズを見つける（下限 MIN_FONT_PT）
+    floor = min(MIN_FONT_PT, font_pt)
+    lo, hi = floor, font_pt
     best = lo
     for _ in range(20):
         mid = (lo + hi) / 2
@@ -263,7 +428,12 @@ def calc_fit_size(shape, text, original_size):
         else:
             hi = mid - 0.5
 
-    return Pt(max(6, int(best)))
+    fitted = max(floor, int(best))
+    if fitted <= floor:
+        w = estimate_text_width(text, floor)
+        if w / inner_w > max(1, int(inner_h / (floor * 1.3))):
+            logger.warning("文字が枠に収まりません（%dpt が下限）: %s…", floor, text[:20])
+    return Pt(fitted)
 
 
 def set_autofit_text(shape):
@@ -282,8 +452,33 @@ def set_autofit_text(shape):
         autofit.set('fontScale', '100000')  # 初期値100%、PowerPointが自動調整
 
 
-def replace_text_keep_format(shape, new_text, field_type=None):
-    """テキストを差し替え（フォーマット維持 + 自動サイズ調整 + autofit）"""
+def calc_native_fit_size(shape, text, original_size):
+    """Fit native fields by both width and height, including explicit newlines."""
+    if not original_size or not text:
+        return original_size
+    width, height = get_inner_size(shape)
+    size = original_size.pt
+    # 下限は MIN_FONT_PT。元サイズが下限未満の図形は元サイズを維持し、縮小しない
+    floor = min(MIN_FONT_PT, size)
+
+    def _fits(sz):
+        lines = sum(max(1, math.ceil(estimate_text_width(line, sz) / width))
+                    for line in text.split("\n"))
+        return lines * sz * 1.25 <= height
+
+    while size > floor and not _fits(size):
+        size = max(floor, size - 0.5)
+    if not _fits(size):
+        logger.warning("文字が枠に収まりません（%gpt が下限）: %s…", size, text[:20])
+    return Pt(size)
+
+
+def replace_text_keep_format(shape, new_text, field_type=None, preserve_size=False):
+    """テキストを差し替え（フォーマット維持 + 自動サイズ調整 + autofit）
+
+    preserve_size=True の場合 FIELD_FONT_SIZES による上書きを避け、
+    テンプレ本来のサイズを起点に calc_fit_size のみ行う（native既定用）。
+    """
     tf = shape.text_frame
     tf.word_wrap = True
     if not tf.paragraphs:
@@ -303,12 +498,13 @@ def replace_text_keep_format(shape, new_text, field_type=None):
         font_bold = None
         font_color = None
 
-    # フィールド別デフォルトサイズで上書き
-    if field_type and field_type in FIELD_FONT_SIZES:
+    # フィールド別デフォルトサイズで上書き（native既定では維持）
+    if field_type and field_type in FIELD_FONT_SIZES and not preserve_size:
         font_size = FIELD_FONT_SIZES[field_type]
 
     # フォントサイズを計算
-    adjusted_size = calc_fit_size(shape, new_text, font_size)
+    adjusted_size = (calc_native_fit_size(shape, new_text, font_size) if preserve_size
+                     else calc_fit_size(shape, new_text, font_size))
 
     # 全パラグラフをクリア
     for i in range(len(tf.paragraphs) - 1, 0, -1):
@@ -401,7 +597,8 @@ def delete_slides(prs, slide_indices_to_keep):
         prs.slides._sldIdLst.remove(sldId)
 
 
-def generate_presentation(template_path, content, output_name, style_name=None, color_name=None):
+def generate_presentation(template_path, content, output_name, style_name=None, color_name=None,
+                          randomize=False, seed=None, design=None):
     """
     content = {
         "title": "メインタイトル",
@@ -419,26 +616,79 @@ def generate_presentation(template_path, content, output_name, style_name=None, 
         ],
         "closing_quote": "クロージングメッセージ"
     }
-    style_name: フォントスタイル名（省略でランダム）
-    color_name: 配色パターン名（省略でランダム）
+    style_name: フォントスタイル名（省略時、従来SEOは固定の先頭スタイル）
+    color_name: 配色パターン名（省略時、従来SEOは固定の先頭配色）
+    randomize / seed: True または seed 指定時のみ、従来SEOの未指定スタイル・配色を乱択（seed で再現可能）
+    design: 色・密度・動きの指定(省略時は content["design"])。従来SEOテンプレは既定値のみ
     """
     global _active_font_style, _active_color_palette
+    import animation
+    import design as design_module
 
+    raw_design = (content.get("design") if isinstance(content, dict) else None) if design is None else design
+    settings = design_module.normalize_design(raw_design)
+    prs, _adjusted = design_module.prepare_template(template_path, settings)
+
+    # --- Native分岐: legacyスライド索引に触る前に判定 ---
+    from native_templates import fill_native_presentation, is_native_presentation
+    if is_native_presentation(prs):
+        # native既定はテンプレ本来のフォント/色/サイズを維持（None）。
+        # 明示 --style/--color 指定のみ上書きする。
+        if style_name:
+            matches = [s for s in FONT_STYLES if s["name"] == style_name]
+            if not matches:
+                raise ValueError(f"不明なフォントスタイル: {style_name}。--list で一覧を確認してください。")
+            _active_font_style = matches[0]
+        else:
+            _active_font_style = None
+        if color_name:
+            matches = [c for c in COLOR_PALETTES if c["name"] == color_name]
+            if not matches:
+                raise ValueError(f"不明な配色: {color_name}。--list で一覧を確認してください。")
+            _active_color_palette = matches[0]
+        else:
+            _active_color_palette = None
+        if _active_font_style or _active_color_palette:
+            print(f"スタイル: {(_active_font_style or {}).get('name', 'テンプレ既定')} × "
+                  f"{(_active_color_palette or {}).get('name', 'テンプレ既定')} (native上書き)")
+        else:
+            print("スタイル: テンプレ既定 (native)")
+
+        def _native_replace(shape, text, role):
+            # preserve_size=True: テンプレサイズ起点で縮小のみ。
+            # 暗背景の明色テキストは _get_style_color が維持し可読性を保つ。
+            replace_text_keep_format(shape, text, role, preserve_size=True)
+
+        fill_native_presentation(prs, content, _native_replace)
+        # animation キーが無い(未指定)なら切替・登場効果に触らず、テンプレ・既存の指定を保つ
+        if isinstance(raw_design, dict) and "animation" in raw_design:
+            animation.apply_animation(prs, settings["animation"])
+        output_path = os.path.join(OUTPUT_DIR, output_name)
+        prs.save(output_path)
+        print(f"生成完了: {output_path}")
+        return output_path
+
+    # --- Legacy経路（既定は固定、--random / seed 指定時のみ乱択） ---
+    rng = random.Random(seed) if (randomize or seed is not None) else None
+    _active_font_style = None
+    _active_color_palette = None
     if style_name:
         matches = [s for s in FONT_STYLES if s["name"] == style_name]
-        _active_font_style = matches[0] if matches else random.choice(FONT_STYLES)
+        if not matches:
+            raise ValueError(f"不明なフォントスタイル: {style_name}。--list で一覧を確認してください。")
+        _active_font_style = matches[0]
     else:
-        _active_font_style = random.choice(FONT_STYLES)
+        _active_font_style = rng.choice(FONT_STYLES[:_LEGACY_FONT_STYLE_COUNT]) if rng else FONT_STYLES[0]
 
     if color_name:
         matches = [c for c in COLOR_PALETTES if c["name"] == color_name]
-        _active_color_palette = matches[0] if matches else random.choice(COLOR_PALETTES)
+        if not matches:
+            raise ValueError(f"不明な配色: {color_name}。--list で一覧を確認してください。")
+        _active_color_palette = matches[0]
     else:
-        _active_color_palette = random.choice(COLOR_PALETTES)
+        _active_color_palette = rng.choice(COLOR_PALETTES) if rng else COLOR_PALETTES[0]
 
     print(f"スタイル: {_active_font_style['name']} × {_active_color_palette['name']}")
-
-    prs = Presentation(template_path)
 
     # テンプレートのスライドを解析してテキスト差し替え
     slides = list(prs.slides)
@@ -746,7 +996,9 @@ if __name__ == "__main__":
     pdf_mode = "--pdf" in sys.argv
     argv = [a for a in sys.argv[1:] if a != "--pdf"]
 
-    # 引数: [テンプレ名] [スタイル名] [配色名]（省略でランダム）
+    # 引数: [テンプレ名] [スタイル名] [配色名]
+    # native既定はテンプレ本来の見た目を維持、legacy既定は固定の先頭スタイル。
+    # 明示スタイル/配色はどちらの経路でも上書きする。
     template_name = argv[0] if len(argv) > 0 else None
     style_name = argv[1] if len(argv) > 1 else None
     color_name = argv[2] if len(argv) > 2 else None
@@ -764,11 +1016,15 @@ if __name__ == "__main__":
         print(f"\n組み合わせ: {len(FONT_STYLES) * len(COLOR_PALETTES)}通り")
         sys.exit(0)
 
-    template_path = pick_template(template_name)
-    print(f"テンプレート: {os.path.basename(template_path)}")
+    try:
+        template_path = pick_template(template_name)
+        print(f"テンプレート: {os.path.basename(template_path)}")
 
-    output_pptx = "output_presentation.pptx"
-    output_path = generate_presentation(template_path, SAMPLE_CONTENT, output_pptx, style_name, color_name)
+        output_pptx = "output_presentation.pptx"
+        output_path = generate_presentation(template_path, SAMPLE_CONTENT, output_pptx, style_name, color_name)
 
-    if pdf_mode:
-        convert_to_pdf(output_path)
+        if pdf_mode:
+            convert_to_pdf(output_path)
+    except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        sys.exit(2)

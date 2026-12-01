@@ -4,3 +4,11 @@ output_presentation.pptx
 output_presentation.pdf
 *.pdf
 .claude/
+.venv-web/
+dist/
+.goal-loop/
+.omc/
+session-handoff.txt
+.venv/
+templates/Bold Isometric SEO Strategy Marketing Presentation.pptx
+templates/One Page Business Case Report.pptx

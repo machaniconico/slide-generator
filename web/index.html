@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLIDE STUDIO — ローカルワークスペース</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c34b28'/%3E%3Cpath d='M7 9h18v14H7z' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="license" href="/static/vendor/LICENSE">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="サイトナビゲーション">
+    <div class="brand">
+      <svg class="brand-icon" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="3" y="6" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="3" width="17" height="12" rx="2" fill="#faf9f6" stroke="currentColor" stroke-width="2"/></svg>
+      <span class="brand-name">SLIDE STUDIO</span>
+    </div>
+    <p class="nav-label">ワークスペース</p>
+    <nav class="nav">
+      <button type="button" class="nav-item is-active" data-view="gallery" aria-current="page">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="4" width="12" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 2h11v9" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        テンプレート
+      </button>
+      <button type="button" class="nav-item" data-view="drafts">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12v10H3z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 7.5h6M6 10.5h4" stroke="currentColor" stroke-width="1.6"/></svg>
+        下書き
+      </button>
+    </nav>
+    <p class="sidebar-foot">ローカルワークスペース</p>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <nav class="breadcrumb" aria-label="パンくず">
+        <span id="crumb-top">テンプレート</span>
+        <span class="crumb-sep" aria-hidden="true">/</span>
+        <span class="crumb-meta">templates</span>
+      </nav>
+      <span id="app-version" class="app-version" aria-label="バージョン"></span>
+      <button type="button" class="btn btn-ghost" id="help-open">使い方</button>
+    </header>
+
+    <a class="skip-link" href="#main">メインコンテンツへ移動</a>
+    <main id="main" tabindex="-1">
+      <section id="view-gallery" class="view" aria-label="テンプレート一覧">
+        <h1 class="page-title">テンプレートを選ぶ</h1>
+        <p class="page-lead">内容を入力するだけで、そのまま使える10枚構成のスライドを書き出せます。</p>
+        <section id="starter-panel" class="hidden" aria-labelledby="starter-heading">
+          <h2 id="starter-heading">用途からすぐに始める</h2>
+          <p class="page-lead">文章・数値は記入例です。用途を選ぶと内容の例が入ります。</p>
+          <div id="starter-list" class="starter-list"></div>
+          <p id="starter-error" class="starter-error hidden" role="status"></p>
+        </section>
+        <div class="gallery-controls">
+          <div class="search-wrap">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6"/></svg>
+            <input type="search" id="search" placeholder="名前・説明で探す" aria-label="テンプレートを検索" autocomplete="off">
+          </div>
+          <div class="pills" role="group" aria-label="カテゴリで絞り込む" id="pills"></div>
+        </div>
+        <p class="gallery-count" id="gallery-count" role="status"></p>
+        <div class="cards" id="cards"></div>
+        <div class="empty hidden" id="gallery-empty">
+          <p>条件に合うテンプレートがありません。</p>
+          <button type="button" class="btn btn-secondary" id="clear-filter">絞り込みをクリア</button>
+        </div>
+        <div class="state hidden" id="gallery-loading" role="status"><p>読み込み中…</p></div>
+        <div class="state hidden" id="gallery-error">
+          <p>テンプレートの読み込みに失敗しました。</p>
+          <button type="button" class="btn btn-secondary" id="gallery-retry">再試行</button>
+        </div>
+      </section>
+
+      <section id="view-editor" class="view hidden" aria-label="編集">
+        <button type="button" class="btn btn-ghost back" id="back-gallery">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          ギャラリーに戻る
+        </button>
+        <div class="editor-head">
+          <div>
+            <h1 class="page-title" id="editor-title">編集</h1>
+            <p class="page-lead" id="editor-sub"></p>
+          </div>
+          <div class="editor-actions">
+            <span class="save-status" id="save-status" role="status">保存済み</span>
+            <button type="button" class="btn btn-secondary" id="starter-restart">用途から作り直す</button>
+            <button type="button" class="btn btn-secondary" id="template-change">テンプレートを変更</button>
+            <button type="button" class="btn btn-secondary" id="import-json">JSONを取り込む</button>
+            <input type="file" id="import-file" accept="application/json,.json" hidden>
+            <button type="button" class="btn btn-secondary" id="export-json">JSONを保存</button>
+            <button type="button" class="btn btn-secondary" id="present-start" title="全画面でスライドショーを始めます。→ キーかクリックで進み、Esc で終わります。">▶ 発表</button>
+            <button type="button" class="btn btn-secondary" id="video-export">🎬 動画で書き出し</button>
+            <button type="button" class="btn btn-primary" id="export-pptx">PPTXを書き出す</button>
+          </div>
+        </div>
+        <div id="validation-summary" class="validation-summary hidden" tabindex="-1" role="alert"></div>
+        <div id="undo-bar" class="undo-bar hidden" role="status">
+          <span id="undo-text"></span>
+          <button type="button" class="btn btn-secondary" id="undo-btn">前の内容に戻す</button>
+        </div>
+        <details id="design-panel" class="design-panel" open>
+          <summary class="design-summary">
+            <span class="design-summary-title">デザイン設定</span>
+            <span id="design-summary-state" class="design-summary-state"></span>
+          </summary>
+          <div class="design-body">
+            <section class="design-sec" aria-labelledby="design-color-h">
+              <h2 id="design-color-h" class="design-h">色</h2>
+              <p class="design-help">配色を選びます。好きな差し色も足せます。</p>
+              <div id="design-variants" class="variant-grid" role="radiogroup" aria-labelledby="design-color-h"></div>
+              <div class="accent-row">
+                <label for="design-accent" class="accent-label">差し色</label>
+                <input type="color" id="design-accent" value="#c34b28" title="見出しや図形の差し色を好きな色に変えます">
+                <code id="design-accent-hex" class="accent-hex"></code>
+                <button type="button" class="btn btn-ghost btn-sm" id="design-accent-clear" title="差し色を、選んだ配色の標準の色に戻します">標準の色に戻す</button>
+              </div>
+              <p id="design-adjusted" class="design-adjusted hidden" role="status"></p>
+            </section>
+            <section class="design-sec" aria-labelledby="design-font-h">
+              <h2 id="design-font-h" class="design-h">書体</h2>
+              <p class="design-help">文字の雰囲気を選びます。</p>
+              <details class="advanced">
+              <summary title="スライドの文字の書体と色を変えます">書体・文字色を変える（任意）</summary>
+              <div class="field">
+                <label for="style-select">書体</label>
+                <select id="style-select"><option value="">テンプレート既定</option></select>
+                <details id="style-samples-wrap" class="style-samples-wrap">
+                <summary>見本から選ぶ</summary>
+                <div id="style-samples" class="style-samples" role="radiogroup" aria-label="書体の見本"></div>
+                </details>
+                <p id="style-source-note" class="help-note"></p>
+              </div>
+              <div class="field">
+                <label for="color-select">文字色</label>
+                <select id="color-select"><option value="">テンプレート既定</option></select>
+              </div>
+              </details>
+            </section>
+            <section class="design-sec" aria-labelledby="design-density-h">
+              <h2 id="design-density-h" class="design-h">密度</h2>
+              <p class="design-help">1ページに入れる文字の大きさと量です。</p>
+              <div class="seg seg-3" role="radiogroup" aria-labelledby="design-density-h">
+                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-density="relaxed" title="文字を大きめに、余白をゆったりとります。入る文字数は少なめです。">
+                  <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 2h16M3 8h16M3 14h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>ゆったり</button>
+                <button type="button" class="seg-btn" role="radio" aria-checked="true" data-design-density="standard" title="テンプレートの標準の密度です。">
+                  <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 2.5h16M3 6h16M3 9.5h16M3 13h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>標準</button>
+                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-density="compact" title="文字を小さめに、たくさん入れられます。">
+                  <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 1.5h16M3 4.5h16M3 7.5h16M3 10.5h16M3 13.5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>詰め</button>
+              </div>
+              <p id="design-density-help" class="design-help design-help-sel"></p>
+            </section>
+            <section class="design-sec" aria-labelledby="design-anim-h">
+              <h2 id="design-anim-h" class="design-h">動き</h2>
+              <p class="design-help">ページの切り替えと、内容の現れ方です。</p>
+              <div class="seg seg-2x2" role="radiogroup" aria-labelledby="design-anim-h">
+                <button type="button" class="seg-btn" role="radio" aria-checked="true" data-design-animation="none" title="動きをつけません。">なし</button>
+                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="subtle" title="ページの切り替えだけ、ふわっと変わります。">控えめ</button>
+                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="standard" title="切り替えに加えて、内容が順番に自動で現れます。（試験的：PowerPoint 実機での表示を検証中です）" data-experimental="PowerPoint 実機での表示を検証中です" aria-describedby="exp-note-anim">標準<span class="exp-badge" aria-hidden="true">試験的</span></button>
+                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="presenter" title="クリックするたびに内容が1つずつ現れます。（試験的：PowerPoint 実機での表示を検証中です）" data-experimental="PowerPoint 実機での表示を検証中です" aria-describedby="exp-note-anim">発表向け<span class="exp-badge" aria-hidden="true">試験的</span></button>
+              </div>
+              <span id="exp-note-anim" class="visually-hidden">試験的：PowerPoint 実機での表示を検証中です</span>
+              <span id="exp-note-variant" class="visually-hidden">試験的：配色は最終調整中です</span>
+              <p id="design-anim-help" class="design-help design-help-sel"></p>
+              <button type="button" class="btn btn-secondary btn-sm" id="anim-play" title="いま表示しているページの動きを、プレビューで再生します。">▶ 動きを試す</button>
+              <p id="anim-play-note" class="design-help" role="status"></p>
+            </section>
+          </div>
+          <div class="design-foot">
+            <button type="button" class="btn btn-secondary btn-sm" id="design-reset" title="配色・差し色・密度・動きを、テンプレートの標準に戻します（書体は変わりません）。">デザインを標準に戻す</button>
+            <span class="design-foot-note">PPTX に書き出すと、PowerPoint のスライドショーでも同じ動きになります。</span>
+          </div>
+        </details>
+        <div class="editor-grid">
+          <nav class="rail" aria-label="スライドを選択" id="page-rail"></nav>
+          <div class="preview-col">
+            <div class="preview-bar">
+              <button type="button" class="btn btn-ghost" id="prev-slide">前へ</button>
+              <p class="slide-counter" id="slide-counter" role="status"></p>
+              <button type="button" class="btn btn-ghost" id="next-slide">次へ</button>
+            </div>
+            <div class="canvas-wrap">
+              <svg id="canvas" viewBox="0 0 960 540" role="img" aria-label="スライドプレビュー"></svg>
+            </div>
+            <p class="preview-note">プレビューは近似表示です。表示環境によりPowerPointと改行位置が異なる場合があります。<span id="style-note" class="hidden">選んだ書体はプレビューにも反映され、書体・文字色とも書き出しに反映されます（文字色のプレビューはテンプレート既定）。PowerPoint で表示するには、書体のインストールが必要な場合があります。</span></p>
+            <details id="quality-panel">
+              <summary id="quality-summary" aria-live="polite" aria-atomic="true">入力チェック</summary>
+              <p class="quality-note">空欄は意図的な場合があります。そのまま書き出せます。目安を超えた項目も書き出しはできます。</p>
+              <ul id="quality-list"></ul>
+            </details>
+          </div>
+          <div class="form-col">
+            <form id="fields" novalidate></form>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-drafts" class="view hidden" aria-label="下書き">
+        <h1 class="page-title">下書き</h1>
+        <p class="page-lead">このブラウザに自動保存された編集中の内容です。</p>
+        <div id="draft-body"></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="dialog-backdrop hidden" id="help-backdrop">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <h2 id="help-title">使い方</h2>
+    <ol class="help-list">
+      <li>ギャラリーからテンプレートを選び「使う」を押します。</li>
+      <li>用途別の記入例から始める場合は、「用途からすぐに始める」で内容を確認して適用します。入力チェックの項目を押すと、見直す欄へ移動できます。</li>
+      <li>左のページ一覧から編集するページを選び、右の入力欄に入力します。入力は自動で保存されます。</li>
+      <li>「JSONを取り込む」で保存した内容を読み込めます（900KiBまで）。取り込む前に内容を確認し、問題があれば適用しません。</li>
+      <li>「デザイン設定」で配色・書体・密度・動きを選べます。「デザインを標準に戻す」でいつでも元に戻せます。</li>
+      <li>「▶ 発表」で全画面のスライドショーを始められます。→ ・ Space ・ クリックで進み、← で戻り、Esc で終わります。</li>
+      <li>「PPTXを書き出す」で10枚のPowerPointファイルをダウンロードします。</li>
+    </ol>
+    <p class="help-note">すべてこのパソコンの中で処理されます。外部サービスへの送信やアカウント登録は不要です。</p>
+    <button type="button" class="btn btn-primary" id="help-close">閉じる</button>
+  </div>
+</div>
+
+<dialog id="starter-dialog" aria-labelledby="starter-dialog-title">
+  <form id="starter-form" method="dialog">
+    <h2 id="starter-dialog-title"></h2>
+    <p class="dialog-lead">文章・数値は記入例です。表紙の文言だけ整えて始められます。</p>
+    <p id="starter-replace-warning" class="dialog-warning hidden">現在の内容は置き換えられます。適用後に「前の内容に戻す」で元に戻せます。</p>
+    <div id="starter-outline-wrap">
+      <h3>構成</h3>
+      <ul id="starter-outline"></ul>
+    </div>
+    <div class="field">
+      <label for="starter-title-top">表紙タイトル 上段（上限6文字）</label>
+      <input type="text" id="starter-title-top" maxlength="6" autocomplete="off">
+      <div class="field-meta"><span>上限6文字</span><span id="starter-count-top"></span></div>
+    </div>
+    <div class="field">
+      <label for="starter-title-mid">表紙タイトル 中段（上限8文字）</label>
+      <input type="text" id="starter-title-mid" maxlength="8" autocomplete="off">
+      <div class="field-meta"><span>上限8文字</span><span id="starter-count-mid"></span></div>
+    </div>
+    <div class="field">
+      <label for="starter-title-bottom">表紙タイトル 下段（上限8文字）</label>
+      <input type="text" id="starter-title-bottom" maxlength="8" autocomplete="off">
+      <div class="field-meta"><span>上限8文字</span><span id="starter-count-bottom"></span></div>
+    </div>
+    <p id="starter-dialog-error" class="field-error" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" id="starter-cancel">キャンセル</button>
+      <button type="submit" class="btn btn-primary" id="starter-apply">この内容で始める</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="video-dialog" aria-labelledby="video-title">
+  <form method="dialog">
+    <h2 id="video-title">動画で書き出し</h2>
+    <div class="video-options">
+      <label>解像度
+        <select name="resolution" autofocus>
+          <option value="1280x720" selected>1280 × 720</option>
+          <option value="1920x1080">1920 × 1080</option>
+        </select>
+      </label>
+      <label>スライド1枚の表示時間
+        <select name="seconds">
+          <option value="3">3秒</option>
+          <option value="5" selected>5秒</option>
+          <option value="8">8秒</option>
+        </select>
+      </label>
+    </div>
+    <p class="dialog-lead">保存形式 <strong id="video-format"></strong></p>
+    <progress id="video-progress" max="1" value="0" aria-label="書き出しの進捗"></progress>
+    <p id="video-status" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" id="video-cancel">閉じる</button>
+      <button type="submit" class="btn btn-primary" id="video-start">書き出す</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="present-stage" class="present-stage hidden" aria-label="発表モード" tabindex="-1">
+  <p id="present-counter" class="present-counter" aria-live="polite"></p>
+  <div id="present-viewport" class="present-viewport"></div>
+  <div class="present-bar">
+    <button type="button" class="present-btn" id="present-prev" aria-label="前へ（←）" title="前へ（←）">‹</button>
+    <button type="button" class="present-btn" id="present-next" aria-label="次へ（→）" title="次へ（→）">›</button>
+    <span class="present-hint">→ ・ Space ・ クリックで進む　← で戻る　Esc で終了</span>
+    <button type="button" class="present-btn present-exit" id="present-exit">終了</button>
+  </div>
+</div>
+
+<div id="draft-recovery" class="draft-recovery hidden" role="status" style="position:fixed;left:16px;bottom:16px;z-index:60;max-width:calc(100vw - 32px);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;background:#fff8e6;color:#3a2a00;border:1px solid #d9a400;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12)">
+  <span>以前の下書きを元どおりに戻せませんでした。元の内容はこのブラウザに残しています（下書き画面からも開けます）。必要ならJSONとして保存できます。</span>
+  <button type="button" id="draft-recovery-save" class="btn">JSONとして保存</button>
+  <button type="button" id="draft-recovery-close" class="btn">閉じる</button>
+</div>
+<div id="draft-quota" class="draft-quota hidden" role="alert" style="position:fixed;left:16px;bottom:96px;z-index:61;max-width:calc(100vw - 32px);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;background:#fdecea;color:#5a1010;border:1px solid #c0392b;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12)">
+  <span>保存できませんでした。容量が不足しています。JSON として保存してください。</span>
+  <button type="button" id="draft-quota-save" class="btn">JSONとして保存</button>
+  <button type="button" id="draft-quota-retry" class="btn">保存を再試行</button>
+</div>
+<div class="toast-region" aria-live="polite" id="toasts"></div>
+
+<script src="/static/anim_timeline.js"></script>
+<script src="/static/design_state.js"></script>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

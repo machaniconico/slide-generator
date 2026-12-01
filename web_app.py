@@ -1,0 +1,866 @@
+"""Local web UI backend for slide-generator (native templates only)."""
+
+import argparse
+import copy
+import io
+import json
+import logging
+import os
+import tempfile
+import threading
+import urllib.parse
+import uuid
+
+from flask import Flask, jsonify, request, send_file, send_from_directory
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
+
+import animation
+import design as design_module
+from native_templates import parse_binding, validate_content
+from slidegen_version import __version__
+
+log = logging.getLogger("slide_studio")
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+TEMPLATES_DIR = os.path.join(ROOT, "templates")
+CATALOG_PATH = os.path.join(TEMPLATES_DIR, "catalog.json")
+WEB_DIR = os.path.join(ROOT, "web")
+STATIC_DIR = os.path.join(WEB_DIR, "static")
+INDEX_PATH = os.path.join(WEB_DIR, "index.html")
+
+MAX_BODY = 1024 * 1024
+# 入力上限(1MiB のボディ上限より手前で、フィールド単位の日本語メッセージを返すための値)
+MAX_FIELD_CHARS = 2000      # 1 フィールドの文字数
+MAX_TOTAL_CHARS = 30000     # 全フィールドの合計文字数
+MAX_LIST_ITEMS = 30         # スライド/ページ(リスト)の件数
+MAX_DEPTH = 8               # JSON の入れ子の深さ
+PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+CATEGORY_MAP = {
+    "02_corporate_navy": "business",
+    "05_midnight_tech": "business",
+    "08_ocean_blue": "business",
+    "01_minimal_white": "minimal",
+    "07_luxury_charcoal": "minimal",
+    "10_japanese_ink": "minimal",
+    "03_editorial_terracotta": "creative",
+    "04_botanical_sage": "creative",
+    "06_bold_coral": "creative",
+    "09_playful_lilac": "creative",
+    "11_calm_clinic": "business",
+    "12_startup_pitch": "business",
+    "13_academic_burgundy": "minimal",
+    "14_friendly_classroom": "creative",
+    "15_sakura_spring": "creative",
+}
+
+CATEGORY_LABEL = {
+    "business": "ビジネス",
+    "minimal": "シンプル",
+    "creative": "クリエイティブ",
+}
+
+SLIDE_LABELS = [
+    "表紙", "目次", "区切り 01", "概要",
+    "区切り 02", "ポイント", "数字",
+    "区切り 03", "流れ", "おわり",
+]
+
+_GEN_LOCK = threading.Lock()
+_SCENE_CACHE = {}   # (template_id, variant, accent, density) -> (mtime, scene)。dict の挿入順で最大 _SCENE_CACHE_MAX 件の LRU
+_SCENE_CACHE_MAX = 64
+_SCENE_LOCK = threading.Lock()
+
+app = Flask(__name__, static_folder=STATIC_DIR, static_url_path="/static")
+app.config["MAX_CONTENT_LENGTH"] = MAX_BODY
+
+
+def _safe_template_path(name):
+    """catalog 由来のファイル名を検証し、templates/ 配下の実在する .pptx のパスを返す。不正なら None。"""
+    if not isinstance(name, str) or not name:
+        return None
+    if name != os.path.basename(name) or "/" in name or "\\" in name or ".." in name:
+        return None
+    if not name.lower().endswith(".pptx"):
+        return None
+    base = os.path.realpath(TEMPLATES_DIR)
+    path = os.path.realpath(os.path.join(base, name))
+    if os.path.dirname(path) != base or not os.path.isfile(path):
+        return None
+    return path
+
+
+def _load_catalog():
+    with open(CATALOG_PATH, encoding="utf-8") as f:
+        items = json.load(f)
+    out = []
+    for e in items:
+        # 同梱テンプレート(CATEGORY_MAP に載る物)のみを対象にし、ファイルが無い/不正な名前のものは一覧に出さない
+        if isinstance(e, dict) and e.get("id") in CATEGORY_MAP and _safe_template_path(e.get("file")):
+            out.append(e)
+    return out
+
+
+def _catalog_index():
+    return {e["id"]: e for e in _load_catalog()}
+
+
+def _load_sample():
+    from build_templates import SAMPLE
+    return copy.deepcopy(SAMPLE)
+
+
+def _load_style_names():
+    from generate_from_template import COLOR_PALETTES, FONT_STYLES
+    return (
+        [s["name"] for s in FONT_STYLES],
+        [c["name"] for c in COLOR_PALETTES],
+    )
+
+
+# ---------- scene extraction ----------
+
+def _emu_pt(v):
+    try:
+        return round(float(v) / 12700.0, 2)
+    except Exception:
+        return 0.0
+
+
+def _rgb_css(rgb):
+    try:
+        s = str(rgb)
+        if len(s) == 6:
+            return "#%s" % s.lower()
+    except Exception:
+        pass
+    return None
+
+
+def _safe_fill(shape):
+    try:
+        ftype = shape.fill.type
+    except Exception:
+        return None
+    try:
+        if int(ftype) == 1:  # SOLID
+            return _rgb_css(shape.fill.fore_color.rgb)
+    except Exception:
+        return None
+    return None
+
+
+def _safe_line(shape):
+    try:
+        rgb = shape.line.color.rgb
+        css = _rgb_css(rgb)
+    except Exception:
+        css = None
+    try:
+        w = shape.line.width
+        wpt = round(float(w.pt), 2) if w is not None else None
+    except Exception:
+        wpt = None
+    if css is None:
+        return None, None
+    return css, wpt
+
+
+def _align_str(a):
+    try:
+        name = a.name if a is not None else None
+    except Exception:
+        name = None
+    mapping = {"LEFT": "left", "CENTER": "center", "RIGHT": "right", "JUSTIFY": "justify"}
+    return mapping.get(str(name), "left")
+
+
+def _margins_pt(tf):
+    def _m(v, default_emu):
+        try:
+            return round(float(v if v is not None else default_emu) / 12700.0, 2)
+        except Exception:
+            return round(float(default_emu) / 12700.0, 2)
+    return {
+        "l": _m(tf.margin_left, 91440),
+        "r": _m(tf.margin_right, 91440),
+        "t": _m(tf.margin_top, 45720),
+        "b": _m(tf.margin_bottom, 45720),
+    }
+
+
+def _iter_flat(shapes):
+    for shape in shapes:
+        yield shape
+        try:
+            st = shape.shape_type
+            if int(st) == 6 and hasattr(shape, "shapes"):
+                for sub in _iter_flat(shape.shapes):
+                    yield sub
+        except Exception:
+            continue
+
+
+def _text_info(shape):
+    tf = shape.text_frame
+    paras = []
+    for p in tf.paragraphs:
+        runs = []
+        for r in p.runs:
+            try:
+                sz = r.font.size.pt if r.font.size is not None else None
+            except Exception:
+                sz = None
+            try:
+                col = _rgb_css(r.font.color.rgb) if r.font.color is not None else None
+            except Exception:
+                col = None
+            try:
+                nm = r.font.name
+            except Exception:
+                nm = None
+            try:
+                bd = bool(r.font.bold)
+            except Exception:
+                bd = False
+            runs.append({
+                "text": r.text if isinstance(r.text, str) else "",
+                "fontFamily": nm,
+                "fontSize": round(float(sz), 2) if sz is not None else None,
+                "bold": bd,
+                "color": col,
+            })
+        paras.append({"align": _align_str(p.alignment), "runs": runs})
+    text = "\n".join(p.text for p in tf.paragraphs)
+    first = None
+    for p in paras:
+        for r in p["runs"]:
+            if r["text"]:
+                first = (p, r)
+                break
+        if first:
+            break
+    if first:
+        p, r = first
+        fam, size, bold, col, align = r["fontFamily"], r["fontSize"], r["bold"], r["color"], p["align"]
+    else:
+        fam, size, bold, col, align = None, None, False, None, "left"
+    return text, paras, fam, size, bold, col, align
+
+
+def _auto_kind(shape):
+    try:
+        auto = shape.auto_shape_type
+    except Exception:
+        return None
+    try:
+        name = auto.name if auto is not None else ""
+    except Exception:
+        name = str(auto)
+    if name == "OVAL":
+        return "ellipse"
+    if name == "ROUNDED_RECTANGLE":
+        return "roundRect"
+    return "rect"
+
+
+def _slide_bg(slide):
+    try:
+        fill = slide.background.fill
+        if int(fill.type) == 1:
+            css = _rgb_css(fill.fore_color.rgb)
+            if css:
+                return css
+    except Exception:
+        pass
+    return "#ffffff"
+
+
+def _anim_by_shape_id(slide):
+    """animation_groups の 0 始まりグループ番号を shape_id ごとに引けるようにする。"""
+    return {sid: gi for gi, ids in enumerate(animation.animation_groups(slide)) for sid in ids}
+
+
+def build_scene(template_id, design=None):
+    """design の色・密度を反映したシーンを返す。キャッシュは (id, variant, accent, density) の LRU 64 件。
+    animation は検証して design.animation に返すだけで、slides・キャッシュキーには影響しない。"""
+    settings = design_module.normalize_design(design)
+    idx = _catalog_index()
+    if template_id not in idx:
+        raise FileNotFoundError("unknown template")
+    path = _safe_template_path(idx[template_id]["file"])
+    if path is None:
+        raise FileNotFoundError("unknown template")
+    mtime = os.path.getmtime(path)
+    key = (template_id, settings["variant"], settings["accent"], settings["density"])
+    with _SCENE_LOCK:
+        cached = _SCENE_CACHE.get(key)
+        if cached and cached[0] == mtime:
+            _SCENE_CACHE[key] = _SCENE_CACHE.pop(key)   # 末尾へ(最近使用)
+            scene = copy.deepcopy(cached[1])
+            scene["design"]["animation"] = settings["animation"]
+            return scene
+        with _GEN_LOCK:   # build_theme を生成と同時に走らせない
+            scene = _build_scene_uncached(path, settings)
+        _SCENE_CACHE.pop(key, None)
+        _SCENE_CACHE[key] = (mtime, scene)
+        while len(_SCENE_CACHE) > _SCENE_CACHE_MAX:
+            del _SCENE_CACHE[next(iter(_SCENE_CACHE))]
+        scene = copy.deepcopy(scene)
+        scene["design"]["animation"] = settings["animation"]
+        return scene
+
+
+def _build_scene_uncached(path, settings):
+    prs, adjusted = design_module.prepare_template(
+        path, dict(settings, animation="none"))
+    width = _emu_pt(prs.slide_width)
+    height = _emu_pt(prs.slide_height)
+    slides = []
+    for si, slide in enumerate(prs.slides):
+        kind = SLIDE_LABELS[si] if si < len(SLIDE_LABELS) else "ページ"
+        elements = []
+        anim = _anim_by_shape_id(slide)
+        for shape in _iter_flat(slide.shapes):
+            try:
+                st_int = int(shape.shape_type)
+            except Exception:
+                st_int = -1
+            x = _emu_pt(shape.left)
+            y = _emu_pt(shape.top)
+            w = _emu_pt(shape.width)
+            h = _emu_pt(shape.height)
+            try:
+                rot = float(shape.rotation or 0.0)
+            except Exception:
+                rot = 0.0
+            if st_int == 9:  # connector line
+                lc, lw = _safe_line(shape)
+                elements.append({
+                    "kind": "line", "x": x, "y": y, "w": w, "h": h,
+                    "fill": None, "line": lc, "lineWidth": lw,
+                    "rotation": round(rot, 2),
+                })
+                continue
+            has_tf = False
+            try:
+                has_tf = bool(shape.has_text_frame)
+            except Exception:
+                has_tf = False
+            txt = ""
+            if has_tf:
+                try:
+                    txt = shape.text or ""
+                except Exception:
+                    txt = ""
+            if has_tf and txt.strip():
+                text, paras, fam, size, bold, col, align, = _text_info(shape)
+                binding = None
+                role = None
+                try:
+                    nm = shape.name or ""
+                    if nm.startswith("sg:"):
+                        parsed = parse_binding(nm)
+                        if parsed:
+                            binding, role = parsed
+                except Exception:
+                    binding, role = None, None
+                fill = _safe_fill(shape)
+                lc, lw = _safe_line(shape)
+                elements.append({
+                    "kind": "text", "x": x, "y": y, "w": w, "h": h,
+                    "fill": fill, "line": lc, "lineWidth": lw,
+                    "rotation": round(rot, 2),
+                    "text": text, "paragraphs": paras,
+                    "binding": binding, "role": role,
+                    "anim": anim.get(shape.shape_id),
+                    "fontFamily": fam, "fontSize": size, "bold": bold,
+                    "color": col, "align": align,
+                    "margins": _margins_pt(shape.text_frame),
+                })
+                continue
+            ak = _auto_kind(shape)
+            if ak is None:
+                continue
+            fill = _safe_fill(shape)
+            lc, lw = _safe_line(shape)
+            el = {
+                "kind": ak, "x": x, "y": y, "w": w, "h": h,
+                "fill": fill, "line": lc, "lineWidth": lw,
+                "rotation": round(rot, 2),
+            }
+            if ak == "roundRect":
+                el["radius"] = 10.0
+            elements.append(el)
+        slides.append({"title": kind, "background": _slide_bg(slide), "elements": elements,
+                       "divider": animation.is_divider(slide)})
+    return {"width": width, "height": height, "slides": slides, "design": dict(settings), "adjusted": adjusted,
+            "recommended": dict(design_module.DENSITY_RECOMMENDED_LENGTHS[settings["density"]])}
+
+
+# ---------- validation ----------
+
+HARD_LIMITS = [
+    ("title_top", 6), ("title_mid", 8), ("title_bottom", 8),
+    ("subtitle", 30), ("closing_quote", 30),
+]
+
+
+def _str_len_ok(value, limit):
+    return isinstance(value, str) and len(value) <= limit
+
+
+def collect_warnings(content):
+    warnings = []
+    try:
+        spec = content.get("design")
+        density = spec.get("density", "standard") if isinstance(spec, dict) else "standard"
+        lengths = design_module.DENSITY_RECOMMENDED_LENGTHS.get(density, design_module.DENSITY_RECOMMENDED_LENGTHS["standard"])
+        desc_limit, label_limit, tl_limit = lengths["card_desc"], lengths["stat_label"], lengths["timeline_desc"]
+        cards = content["sections"][1]["slides"][0].get("cards", [])
+        for i, c in enumerate(cards):
+            if isinstance(c, (list, tuple)) and len(c) == 2:
+                if isinstance(c[0], str) and len(c[0]) > 6:
+                    warnings.append({"path": "sections.1.slides.0.cards.%d.0" % i,
+                                     "message": "カード%dのタイトルは6文字以内がおすすめです" % (i + 1)})
+                if isinstance(c[1], str) and len(c[1]) > desc_limit:
+                    warnings.append({"path": "sections.1.slides.0.cards.%d.1" % i,
+                                     "message": "カード%dの説明は%d文字以内がおすすめです" % (i + 1, desc_limit)})
+        stats = content["sections"][1]["slides"][1].get("stats", [])
+        for i, s in enumerate(stats):
+            if isinstance(s, (list, tuple)) and len(s) == 2:
+                if isinstance(s[0], str) and len(s[0]) > 5:
+                    warnings.append({"path": "sections.1.slides.1.stats.%d.0" % i,
+                                     "message": "数値%dは5文字以内がおすすめです" % (i + 1)})
+                if isinstance(s[1], str) and len(s[1]) > label_limit:
+                    warnings.append({"path": "sections.1.slides.1.stats.%d.1" % i,
+                                     "message": "ラベル%dは%d文字以内がおすすめです" % (i + 1, label_limit)})
+        tl = content["sections"][2]["slides"][0].get("timeline", [])
+        for i, t in enumerate(tl):
+            if isinstance(t, (list, tuple)) and len(t) == 3:
+                if isinstance(t[0], str) and len(t[0]) > 4:
+                    warnings.append({"path": "sections.2.slides.0.timeline.%d.0" % i,
+                                     "message": "年号%dは4文字以内がおすすめです" % (i + 1)})
+                if isinstance(t[1], str) and len(t[1]) > 8:
+                    warnings.append({"path": "sections.2.slides.0.timeline.%d.1" % i,
+                                     "message": "見出し%dは8文字以内がおすすめです" % (i + 1)})
+                if isinstance(t[2], str) and len(t[2]) > tl_limit:
+                    warnings.append({"path": "sections.2.slides.0.timeline.%d.2" % i,
+                                     "message": "説明%dは%d文字以内がおすすめです" % (i + 1, tl_limit)})
+    except Exception:
+        pass
+    return warnings
+
+
+def _check_hard_lengths(content):
+    problems = []
+    for key, limit in HARD_LIMITS:
+        v = content.get(key)
+        if isinstance(v, str) and len(v) > limit:
+            problems.append({"path": key, "message": "%sは%d文字以内で入力してください（現在%d文字）" % (key, limit, len(v))})
+    try:
+        secs = content.get("sections", [])
+        for i, sec in enumerate(secs):
+            nm = sec.get("name") if isinstance(sec, dict) else None
+            if isinstance(nm, str) and len(nm) > 10:
+                problems.append({"path": "sections.%d.name" % i,
+                                 "message": "セクション名は10文字以内で入力してください（現在%d文字）" % len(nm)})
+        ov = secs[0]["slides"][0]
+        for key, limit in (("title_top", 4), ("title_bottom", 8), ("subtitle", 15),
+                           ("detail", 50), ("body", 40)):
+            v = ov.get(key)
+            if isinstance(v, str) and len(v) > limit:
+                problems.append({"path": "sections.0.slides.0." + key,
+                                 "message": "概要の%sは%d文字以内で入力してください（現在%d文字）" % (key, limit, len(v))})
+        cs = secs[1]["slides"][0]
+        for key, limit in (("title", 15), ("body", 40)):
+            v = cs.get(key)
+            if isinstance(v, str) and len(v) > limit:
+                problems.append({"path": "sections.1.slides.0." + key,
+                                 "message": "ポイントの%sは%d文字以内で入力してください（現在%d文字）" % (key, limit, len(v))})
+        tls = secs[2]["slides"][0]
+        for key, limit in (("title", 15), ("body", 40)):
+            v = tls.get(key)
+            if isinstance(v, str) and len(v) > limit:
+                problems.append({"path": "sections.2.slides.0." + key,
+                                 "message": "流れの%sは%d文字以内で入力してください（現在%d文字）" % (key, limit, len(v))})
+    except Exception:
+        pass
+    return problems
+
+
+def _check_limits(content):
+    """件数・1 フィールド・合計文字数・深さの上限。違反は details 付き ValueError。"""
+    problems = []
+    total = [0]
+
+    def walk(v, path, depth):
+        if depth > MAX_DEPTH:
+            problems.append({"path": path, "message": "入力の入れ子が深すぎます（%s）" % path})
+            return
+        if isinstance(v, str):
+            total[0] += len(v)
+            if len(v) > MAX_FIELD_CHARS:
+                problems.append({"path": path, "message": "%s は%d文字以内で入力してください（現在%d文字）" % (path, MAX_FIELD_CHARS, len(v))})
+        elif isinstance(v, (list, tuple)):
+            if len(v) > MAX_LIST_ITEMS:
+                problems.append({"path": path, "message": "%s は%d件以内にしてください（現在%d件）" % (path, MAX_LIST_ITEMS, len(v))})
+            for i, x in enumerate(v[:MAX_LIST_ITEMS]):
+                walk(x, "%s.%d" % (path, i) if path else str(i), depth + 1)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, "%s.%s" % (path, k) if path else str(k), depth + 1)
+
+    walk(content, "", 0)
+    if total[0] > MAX_TOTAL_CHARS:
+        problems.append({"path": "", "message": "全体の文字数が多すぎます（上限%d文字、現在%d文字）" % (MAX_TOTAL_CHARS, total[0])})
+    if problems:
+        err = ValueError(problems[0]["message"])
+        err.details = problems
+        raise err
+
+
+def validate_payload(content, check_lengths=True):
+    if not isinstance(content, dict):
+        raise ValueError("invalid content: expected dict")
+    _check_limits(content)
+    validate_content(content)
+    hard = _check_hard_lengths(content) if check_lengths else []
+    if hard:
+        msg = hard[0]["message"]
+        err = ValueError(msg)
+        err.details = hard
+        raise err
+    style = content.get("style")
+    color = content.get("color")
+    if style:
+        from generate_from_template import FONT_STYLES
+        if style not in [s["name"] for s in FONT_STYLES]:
+            raise ValueError("不明な書体です: %s" % style)
+    if color:
+        from generate_from_template import COLOR_PALETTES
+        if color not in [c["name"] for c in COLOR_PALETTES]:
+            raise ValueError("不明な文字色です: %s" % color)
+    return collect_warnings(content)
+
+
+# ---------- request guards ----------
+
+def _host_ok():
+    host = (request.host or "").lower()
+    if host.startswith("["):
+        end = host.find("]")
+        hostname = host[1:end] if end != -1 else host
+    else:
+        hostname = host.split(":")[0]
+    return hostname in ("localhost", "127.0.0.1", "::1")
+
+
+@app.before_request
+def _reject_foreign_host():
+    # DNS rebinding 対策: 読み取り系を含む全リクエストで Host を検証する
+    if not _host_ok():
+        return jsonify({"error": "ローカルからのリクエストのみ許可されています。"}), 403
+    return None
+
+
+@app.before_request
+def _limit_unsized_body():
+    """Content-Length の無いボディ(チャンク転送等)にも MAX_BODY の上限をかける。
+
+    Werkzeug は長さ不明のボディを MAX_CONTENT_LENGTH で黙って切り詰めるだけなので、
+    切り詰め後の内容が正しい JSON だと上限超過が素通りする。ここで生の入力を
+    MAX_BODY + 1 バイトまで読み、超えていれば 413 にする。収まれば読んだ内容を
+    Content-Length 付きのボディとして差し戻す。
+    """
+    env = request.environ
+    # request.content_length はキャッシュされるので触らず、environ を直接見る
+    if env.get("CONTENT_LENGTH") or not env.get("wsgi.input_terminated"):
+        return None
+    raw = env.get("wsgi.input")
+    if raw is None:
+        return None
+    buf = bytearray()
+    while len(buf) <= MAX_BODY:
+        chunk = raw.read(MAX_BODY + 1 - len(buf))
+        if not chunk:
+            break
+        buf += chunk
+    if len(buf) > MAX_BODY:
+        raise RequestEntityTooLarge()
+    env["wsgi.input"] = io.BytesIO(bytes(buf))
+    env["CONTENT_LENGTH"] = str(len(buf))
+    env.pop("wsgi.input_terminated", None)
+    return None
+
+
+def _origin_ok():
+    origin = request.headers.get("Origin")
+    if not origin:
+        return True
+    try:
+        u = urllib.parse.urlparse(origin)
+    except Exception:
+        return False
+    if u.scheme not in ("http", "https"):
+        return False
+    hostname = (u.hostname or "").lower()
+    if hostname not in ("localhost", "127.0.0.1", "::1"):
+        return False
+    if u.netloc.lower() != (request.host or "").lower():
+        return False
+    return True
+
+
+def _guard_write():
+    if not _host_ok():
+        return jsonify({"error": "ローカルからのリクエストのみ許可されています。"}), 403
+    if not _origin_ok():
+        return jsonify({"error": "外部オリジンからのリクエストは許可されていません。"}), 403
+    ctype = (request.content_type or "").split(";")[0].strip().lower()
+    if ctype != "application/json":
+        return jsonify({"error": "JSON形式で送信してください。"}), 415
+    return None
+
+
+def _nesting_too_deep(raw):
+    """JSON 文字列リテラルの外の括弧深さを走査(デコード前に RecursionError を防ぐ)。"""
+    limit = MAX_DEPTH + 2  # リクエスト全体の包み(1 段)+ 余裕分
+    depth = 0
+    in_str = False
+    esc = False
+    for b in raw:
+        if in_str:
+            if esc:
+                esc = False
+            elif b == 0x5C:
+                esc = True
+            elif b == 0x22:
+                in_str = False
+        elif b == 0x22:
+            in_str = True
+        elif b in (0x5B, 0x7B):
+            depth += 1
+            if depth > limit:
+                return True
+        elif b in (0x5D, 0x7D):
+            depth -= 1
+    return False
+
+
+def _json_body():
+    if _nesting_too_deep(request.get_data(cache=True)):
+        return None, (jsonify({"error": "入力の入れ子が深すぎます（%d段以内にしてください）。" % MAX_DEPTH,
+                               "details": [{"message": "入力の入れ子が深すぎます（%d段以内）" % MAX_DEPTH}]}), 400)
+    try:
+        data = request.get_json(force=False, silent=False)
+    except BadRequest:
+        return None, (jsonify({"error": "JSONの形式が正しくありません。"}), 400)
+    if data is None:
+        return None, (jsonify({"error": "JSON形式で送信してください。"}), 400)
+    return data, None
+
+
+# ---------- routes ----------
+
+@app.get("/api/health")
+def health():
+    return jsonify({"status": "ok", "version": __version__})
+
+
+@app.get("/api/templates")
+def api_templates():
+    entries = _load_catalog()
+    out = []
+    for e in entries:
+        tid = e["id"]
+        out.append({
+            "id": tid,
+            "name": e.get("name", tid),
+            "description": e.get("description", ""),
+            "category": CATEGORY_MAP.get(tid, "creative"),
+            "file": e.get("file", tid + ".pptx"),
+            "cover": "/static/previews/%s.png" % tid,
+            "slides": 10,
+            "variants": design_module.variants_for(tid),
+        })
+    styles, colors = _load_style_names()
+    from generate_from_template import FONT_STYLES, FIELD_STYLE_ROLE
+    font_styles = [{
+        "name": f["name"], "source": f["source"],
+        "css_heading": f["css_heading"], "css_body": f["css_body"],
+        "heading_bold": bool(f.get("heading_bold")), "body_bold": bool(f.get("body_bold")),
+        "files": list(f["files"]),
+    } for f in FONT_STYLES]
+    # プレビューが生成側と同じ見出し / 本文の割り当てを使うための対応表(accent は見出し書体)
+    font_roles = {k: ("body" if v == "body" else "heading") for k, v in FIELD_STYLE_ROLE.items()}
+    return jsonify({
+        "templates": out,
+        "sample": _load_sample(),
+        "styles": styles,
+        "colors": colors,
+        "font_styles": font_styles,
+        "font_roles": font_roles,
+    })
+
+
+@app.get("/api/templates/<tid>/scene")
+def api_scene(tid):
+    if tid not in _catalog_index():
+        return jsonify({"error": "テンプレートが見つかりません。"}), 404
+    spec = {}
+    known = ("variant", "accent", "density", "animation")
+    # 同一キーが 2 回以上(同値でも)なら 400、path は design.<key>(SPEC §9 H。未知のキーも同じ)。未知のキーが 1 回なら無視する
+    for key in request.args.keys():
+        values = request.args.getlist(key)
+        if len(values) > 1:
+            message = "%s は 1 回だけ指定してください（%d 回指定されています）。" % (key, len(values))
+            return jsonify({"error": "デザインの指定に問題があります。",
+                            "details": [{"path": "design." + key,
+                                         "message": message}]}), 400
+        if key in known:
+            spec[key] = values[0]
+    try:
+        scene = build_scene(tid, spec)
+    except FileNotFoundError:
+        return jsonify({"error": "テンプレートが見つかりません。"}), 404
+    except ValueError as e:
+        return jsonify({"error": "デザインの指定に問題があります。",
+                        "details": getattr(e, "details", [{"message": str(e)}])}), 400
+    return jsonify(scene)
+
+
+@app.post("/api/validate")
+def api_validate():
+    guard = _guard_write()
+    if guard:
+        return guard
+    data, err = _json_body()
+    if err:
+        return err
+    content = data.get("content", data) if isinstance(data, dict) else None
+    if content is None or not isinstance(content, dict):
+        return jsonify({"error": "入力内容に問題があります。内容を確認してください。",
+                        "details": [{"message": "contentはdict形式で送信してください"}]}), 400
+    try:
+        # Drafts may contain unfinished, over-limit text; export remains strict.
+        warnings = validate_payload(content, check_lengths=data.get("draft") is not True)
+    except ValueError as e:
+        details = getattr(e, "details", [{"message": str(e)}])
+        return jsonify({"error": "入力内容に問題があります。内容を確認してください。",
+                        "details": details}), 400
+    resp = {"valid": True}
+    if warnings:
+        resp["warnings"] = warnings
+    return jsonify(resp)
+
+
+@app.post("/api/generate")
+def api_generate():
+    guard = _guard_write()
+    if guard:
+        return guard
+    data, err = _json_body()
+    if err:
+        return err
+    template_id = data.get("template_id") if isinstance(data, dict) else None
+    content = data.get("content") if isinstance(data, dict) else None
+    if not isinstance(template_id, str) or template_id not in _catalog_index():
+        return jsonify({"error": "テンプレートを選択してください。"}), 400
+    if not isinstance(content, dict):
+        return jsonify({"error": "入力内容に問題があります。内容を確認してください。"}), 400
+    try:
+        validate_payload(content)
+    except ValueError as e:
+        details = getattr(e, "details", [{"message": str(e)}])
+        return jsonify({"error": "入力内容に問題があります。内容を確認してください。",
+                        "details": details}), 400
+    style_name = content.get("style") or None
+    color_name = content.get("color") or None
+    if style_name == "":
+        style_name = None
+    if color_name == "":
+        color_name = None
+    try:
+        from generate_from_template import generate_presentation
+        index = _catalog_index()
+        src = _safe_template_path(index[template_id]["file"])
+        if src is None:
+            return jsonify({"error": "テンプレートが見つかりません。"}), 404
+        payload = copy.deepcopy(content)
+        payload.pop("style", None)
+        payload.pop("color", None)
+        with _GEN_LOCK:
+            with tempfile.TemporaryDirectory() as tmp:
+                out_path = os.path.abspath(os.path.join(tmp, "result.pptx"))
+                generate_presentation(src, payload, out_path, style_name, color_name)
+                with open(out_path, "rb") as f:
+                    blob = f.read()
+    except (ValueError, FileNotFoundError) as e:
+        return jsonify({"error": "入力内容に問題があります。内容を確認してください。",
+                        "details": getattr(e, "details", [{"message": str(e)}])}), 400
+    buf = io.BytesIO(blob)
+    buf.seek(0)
+    return send_file(buf, mimetype=PPTX_MIME, as_attachment=True,
+                     download_name="slides_%s.pptx" % template_id)
+
+
+@app.get("/")
+def index():
+    return send_from_directory(WEB_DIR, "index.html")
+
+
+def _log_exception(where):
+    error_id = uuid.uuid4().hex[:8]
+    log.exception("未処理の例外 error_id=%s where=%s", error_id, where)
+    return error_id
+
+
+# 5xx 応答の文言(エンドポイント別)。文言以外(ステータス決定・error_id・ログ)は unhandled() の 1 箇所だけで行う。
+# ルート側で `except Exception` を書くと HTTPException の 5xx(503 等)が 500 に潰れるので書かない
+# (tests/test_web_hardening.py がルート関数の except 節を検査する)。
+_FAIL_MESSAGES = {
+    "api_scene": "プレビューの作成に失敗しました。",
+    "api_generate": "書き出しに失敗しました。内容を確認して再度お試しください。",
+}
+
+
+@app.errorhandler(Exception)
+def unhandled(e):
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException) and (e.code or 500) < 500:
+        return e
+    error_id = _log_exception(request.path)
+    # 5xx の HTTPException(503 等)は元のステータスを保つ。それ以外の例外は 500
+    status = e.code if isinstance(e, HTTPException) and e.code else 500
+    message = _FAIL_MESSAGES.get(request.endpoint, "サーバー内部でエラーが発生しました。")
+    return jsonify({"error": "%s（エラーID: %s）" % (message, error_id),
+                    "error_id": error_id}), status
+
+
+@app.errorhandler(413)
+def too_large(_e):
+    return jsonify({"error": "リクエストが大きすぎます（上限1MiB）。"}), 413
+
+
+@app.errorhandler(404)
+def not_found(_e):
+    return jsonify({"error": "見つかりません。"}), 404
+
+
+def main():
+    ap = argparse.ArgumentParser(description="SLIDE STUDIO local server")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--open", action="store_true")
+    ap.add_argument("--version", action="version", version="SLIDE STUDIO %s" % __version__)
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    if args.open:
+        import threading as _th
+        import webbrowser as _wb
+        _th.Timer(0.8, lambda: _wb.open("http://127.0.0.1:%d/" % args.port)).start()
+    app.run(host="127.0.0.1", port=args.port, debug=False)
+
+
+if __name__ == "__main__":
+    main()
