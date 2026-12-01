@@ -257,6 +257,69 @@ class MakeDistTest(unittest.TestCase):  # A3
             self.assertEqual(f.read(), before)
         self.assertEqual(os.listdir(out), [os.path.basename(zip_path)])
 
+    def _write_notices(self, root, eula, notices):
+        with open(os.path.join(root, "EULA.md"), "w", encoding="utf-8") as f:
+            f.write(eula)
+        with open(os.path.join(root, "THIRD_PARTY_NOTICES.md"), "w", encoding="utf-8") as f:
+            f.write(notices)
+
+    def _build_capturing(self, root, out, **kw):
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            path = make_dist.build(root, out, **kw)
+        return path, err.getvalue()
+
+    def test_unfinished_eula_and_notices_warn_but_build(self):
+        # EULA の [角括弧](リンクは除く)と第三者表記の「要確認」が残っていれば、ZIP は作るが stderr に「警告: 」と残数
+        root = self._fake_root("fake_unfinished")
+        self._write_notices(root, "本契約は[販売者名]と[購入者]の間で。詳細は[こちら](https://example.com)。\n",
+                            "- 要確認: 配布元\n- ライセンスは要確認\n- 確認済み\n")
+        self.assertEqual(make_dist.unfinished_counts(root), {"EULA.md": 2, "THIRD_PARTY_NOTICES.md": 2})
+        zip_path, err = self._build_capturing(root, os.path.join(self.tmp, "dist_unfinished"))
+        self.assertTrue(os.path.isfile(zip_path))
+        lines = [ln for ln in err.splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 1, err)
+        self.assertTrue(lines[0].startswith("警告: "), err)
+        self.assertIn("2 件", lines[0])
+        self.assertIn("「要確認」2 件", lines[0])
+
+    def test_finished_eula_and_notices_build_quietly(self):
+        root = self._fake_root("fake_finished")
+        self._write_notices(root, "本契約は株式会社サンプルと購入者の間で。詳細は[こちら](https://example.com)。\n", "- 確認済み\n")
+        zip_path, err = self._build_capturing(root, os.path.join(self.tmp, "dist_finished"), strict=True)
+        self.assertTrue(os.path.isfile(zip_path))
+        self.assertEqual(err, "")
+
+    def test_strict_refuses_unfinished_and_keeps_existing_zip(self):
+        root = self._fake_root("fake_strict")
+        out = os.path.join(self.tmp, "dist_strict")
+        self._write_notices(root, "記入済み\n", "確認済み\n")
+        zip_path = make_dist.build(root, out, strict=True)
+        with open(zip_path, "rb") as f:
+            before = f.read()
+        self._write_notices(root, "[販売者名]\n", "要確認\n")
+        with self.assertRaises(SystemExit) as cm:
+            make_dist.build(root, out, strict=True)
+        self.assertNotEqual(cm.exception.code, 0)
+        self.assertIn("EULA.md", str(cm.exception.code))
+        with open(zip_path, "rb") as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(os.listdir(out), [os.path.basename(zip_path)])
+
+    def test_strict_flag_on_command_line(self):
+        # python3 make_dist.py --strict は未記入が残っていれば終了コード 0 以外
+        root = self._fake_root("fake_strict_cli")
+        shutil.copy(os.path.join(ROOT, "make_dist.py"), os.path.join(root, "make_dist.py"))
+        shutil.copy(os.path.join(ROOT, "slidegen_version.py"), os.path.join(root, "slidegen_version.py"))
+        self._write_notices(root, "[販売者名]\n", "確認済み\n")
+        proc = subprocess.run([sys.executable, "make_dist.py", "--strict"], cwd=root, capture_output=True,
+                              text=True, encoding="utf-8", timeout=120)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("EULA.md", proc.stderr)
+        self.assertFalse(os.path.exists(os.path.join(root, "dist", "slide-generator-%s.zip" % __version__)))
+
     def test_web_bundle_equals_reference_set(self):
         # 同梱する web/ 配下 == index.html から(JS/CSS 経由も含め)参照される物 + API が返すプレビュー画像
         web = Path(ROOT) / "web"

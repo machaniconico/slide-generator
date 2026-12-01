@@ -935,6 +935,22 @@ const normHex = (c) => (typeof c === "string" && /^#?[0-9a-f]{6}$/i.test(c) ? (c
 let variantsFor = null;   // ボタンを作ったテンプレート
 const EXPERIMENTAL_VARIANTS = ["alt1", "alt2", "alt3"];
 const EXPERIMENTAL_VARIANT_NOTE = "配色は最終調整中です";
+const EXPERIMENTAL_ANIMATIONS = ["standard", "presenter"];
+const EXPERIMENTAL_ANIMATION_NOTE = "PowerPoint 実機での表示を検証中です";
+
+/* 試験的の吹き出し(CSS の ::after)は、画面の端ではみ出す側と反対へ寄せる */
+const TIP_MAX_W = 220, TIP_MARGIN = 8;
+function placeExperimentalTip(e) {
+  const el = e.target.closest && e.target.closest("[data-experimental]");
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const center = r.left + r.width / 2;
+  const vw = document.documentElement.clientWidth;
+  let align = "center";
+  if (center + TIP_MAX_W / 2 > vw - TIP_MARGIN) align = "end";
+  else if (center - TIP_MAX_W / 2 < TIP_MARGIN) align = "start";
+  el.dataset.tipAlign = align;
+}
 
 function variantsOf() {
   const t = state.templates.find((x) => x.id === state.templateId);
@@ -1021,7 +1037,12 @@ function syncDesignPanel() {
     note.classList.add("hidden");
   }
   $("#design-density-help").textContent = DENSITY_NOTE[d.density];
-  $("#design-anim-help").textContent = ANIM_NOTE[d.animation];
+  // 試験的な選択肢は、選択中の説明文にも出す(SPEC §11)
+  $("#design-anim-help").textContent = ANIM_NOTE[d.animation] + (EXPERIMENTAL_ANIMATIONS.includes(d.animation) ? "（試験的：" + EXPERIMENTAL_ANIMATION_NOTE + "）" : "");
+  const vHelp = $("#design-variant-help");
+  const vExp = EXPERIMENTAL_VARIANTS.includes(d.variant);
+  vHelp.textContent = vExp ? "試験的：" + EXPERIMENTAL_VARIANT_NOTE : "";
+  vHelp.classList.toggle("hidden", !vExp);
   $("#design-reset").disabled = DS.isDefault(d);
   $("#anim-play").disabled = d.animation === "none";
   const parts = [];
@@ -1155,6 +1176,8 @@ function bindDesignPanel() {
   const panel = $("#design-panel");
   // 狭い画面では最初は閉じておく(プレビューを先に見せる)
   if (window.matchMedia && window.matchMedia("(max-width: 768px)").matches) panel.open = false;
+  panel.addEventListener("mouseover", placeExperimentalTip);
+  panel.addEventListener("focusin", placeExperimentalTip);
   panel.addEventListener("click", (e) => {
     const v = e.target.closest("[data-design-variant]");
     if (v) return changeDesign({ variant: v.dataset.designVariant });

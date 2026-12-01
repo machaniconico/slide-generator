@@ -355,5 +355,45 @@ class OutputPathErrorTests(CliErrorTests):
         self.assertIn("エラー: ファイルを読み書きできません", err.getvalue())
 
 
+class ExperimentalNoticeTests(unittest.TestCase):
+    """SPEC §11: 試験的な動き(standard / presenter)・配色(alt1〜alt3)は stderr に「注意: 」1 行、終了 0。出力は変えない"""
+
+    def run_case(self, flags=(), design=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["-o", str(Path(tmp) / "o.pptx"), *flags]
+            if design is not None:
+                content = load_content()
+                content["design"] = design
+                path = Path(tmp) / "in.json"
+                path.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
+                args = ["-i", str(path), *args]
+            proc = run_cli(*args)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue((Path(tmp) / "o.pptx").exists())
+            return [ln for ln in proc.stderr.splitlines() if ln.startswith("注意: ")]
+
+    def test_experimental_flags_and_json_design_print_one_notice(self):
+        cases = [("animation", "standard"), ("animation", "presenter"),
+                 ("variant", "alt1"), ("variant", "alt2"), ("variant", "alt3")]
+        for key, value in cases:
+            with self.subTest(path="flag", key=key, value=value):
+                lines = self.run_case(flags=("--" + key, value))
+                self.assertEqual(len(lines), 1, lines)
+                self.assertIn(value, lines[0])
+            with self.subTest(path="json", key=key, value=value):
+                lines = self.run_case(design={key: value})
+                self.assertEqual(len(lines), 1, lines)
+                self.assertIn(value, lines[0])
+
+    def test_non_experimental_settings_print_no_notice(self):
+        cases = [("animation", "none"), ("animation", "subtle"), ("variant", "default")]
+        for key, value in cases:
+            with self.subTest(path="flag", key=key, value=value):
+                self.assertEqual(self.run_case(flags=("--" + key, value)), [])
+            with self.subTest(path="json", key=key, value=value):
+                self.assertEqual(self.run_case(design={key: value}), [])
+        self.assertEqual(self.run_case(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

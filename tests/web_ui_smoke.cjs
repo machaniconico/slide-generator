@@ -138,6 +138,15 @@ const N = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 
   await page.locator('[data-design-animation="presenter"]').hover();
   const tip=await page.locator('[data-design-animation="presenter"]').evaluate(e=>getComputedStyle(e,'::after').content);
   assert(tip.includes('PowerPoint 実機での表示を検証中です'),'note readable on focus: '+tip);
+  // 1366px 幅でも吹き出しが画面内に収まる(画面端では左右を反転)
+  await page.setViewportSize({width:1366,height:900});
+  for (const sel of ['[data-design-animation="standard"]','[data-design-animation="presenter"]','[data-design-variant="alt1"]','[data-design-variant="alt2"]','[data-design-variant="alt3"]']) {
+   await page.locator(sel).scrollIntoViewIfNeeded(); await page.locator(sel).hover();
+   const box=await page.locator(sel).evaluate(e=>{const s=getComputedStyle(e,'::after'); const w=parseFloat(s.width); const r=e.getBoundingClientRect(); const a=e.dataset.tipAlign;
+     const left=a==='end'?r.right-w:a==='start'?r.left:r.left+r.width/2-w/2; return {left,right:left+w,vw:document.documentElement.clientWidth,a,content:s.content}});
+   assert(box.content.length>2&&box.left>=0&&box.right<=box.vw,'tooltip inside the viewport at 1366px: '+sel+' '+JSON.stringify(box));
+  }
+  await page.setViewportSize({width:1440,height:1080});
   mark('experimental badges and hover/focus notes on standard/presenter and alt1-alt3');
  }
  // デザイン変更の race(1): 連続操作が 400 の時は最後に受け付けた設定へ戻り、下書きにも拒否された設定を残さない
@@ -624,6 +633,22 @@ const N = JSON.parse(require('node:fs').readFileSync(path.join(__dirname, '..', 
   assert.equal(JSON.parse(afterOk[await q.evaluate(()=>document.querySelector('#save-status').dataset.draftKey)]).content.title_top,'容量回復');
   await ctx.close();
   mark('final: a failed draft write removes nothing, shows 未保存 with JSON save, confirms before leaving and saves once space is back');
+ }
+ // 試験的の説明は、選択中は設定パネルの説明文にも出る(別ページで行い、他の検査の scene キャッシュに影響させない)
+ {
+  const q=await context.newPage(); q.setDefaultTimeout(15000); q.on('pageerror',e=>errors.push(e.message));
+  await q.goto(base); await q.waitForFunction(n=>document.querySelectorAll('.card').length===n, N);
+  await q.getByRole('button',{name:tname('05_midnight_tech')+'を使う',exact:true}).click(); await q.locator('#design-panel').waitFor();
+  // 選択中は設定パネルの説明文にも試験的の説明が出る
+  await q.locator('[data-design-animation="presenter"]').click(); await q.waitForFunction(()=>document.querySelector('#save-status').textContent==='保存済み');
+  assert((await q.locator('#design-anim-help').textContent()).includes('試験的：PowerPoint 実機での表示を検証中です'));
+  await q.locator('[data-design-variant="alt1"]').click(); await q.waitForFunction(()=>document.querySelector('[data-design-variant="alt1"]').getAttribute('aria-checked')==='true'&&document.querySelector('#save-status').textContent==='保存済み');
+  assert(await q.locator('#design-variant-help').isVisible()); assert.equal(await q.locator('#design-variant-help').textContent(),'試験的：配色は最終調整中です');
+  await q.locator('#design-reset').click(); await q.waitForFunction(()=>document.querySelector('#save-status').textContent==='保存済み');
+  assert(await q.locator('#design-variant-help').isHidden()); assert(!(await q.locator('#design-anim-help').textContent()).includes('試験的'));
+  assert((await q.locator('.design-foot-note').textContent()).includes('標準・発表向けは試験的'));
+  await q.close();
+  mark('selected experimental options are explained in the panel; the footer note matches');
  }
  assert.deepEqual(errors,[]); mark('no JavaScript runtime errors');
  await fs.writeFile(out+'/browser-results.json',JSON.stringify({passed:marks,errors},null,2));

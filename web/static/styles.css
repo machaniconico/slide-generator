@@ -433,3 +433,6 @@ body.present-open { overflow: hidden; }
   z-index: 20; width: max-content; max-width: 220px; padding: 6px 8px; border-radius: 6px;
   background: #1f2328; color: #fff; font-size: 12px; font-weight: 400; line-height: 1.4; white-space: normal; pointer-events: none;
 }
+/* 画面の端では左右を反転する(app.js の placeExperimentalTip が data-tip-align を付ける) */
+[data-experimental][data-tip-align="end"]:hover::after, [data-experimental][data-tip-align="end"]:focus-visible::after { left: auto; right: 0; transform: none; }
+[data-experimental][data-tip-align="start"]:hover::after, [data-experimental][data-tip-align="start"]:focus-visible::after { left: 0; transform: none; }

@@ -144,10 +144,35 @@ def collect_files(root=ROOT):
     return sorted(set(files))
 
 
-def build(root=ROOT, out_dir=None):
+# 販売前に埋める空欄: EULA.md の [角括弧](Markdown のリンク [文字](URL) は除く)と THIRD_PARTY_NOTICES.md の「要確認」
+_EULA_BLANK = re.compile(r"\[[^\]\n]+\](?!\()")
+
+
+def unfinished_counts(root=ROOT):
+    """{"EULA.md": 空欄の数, "THIRD_PARTY_NOTICES.md": 「要確認」の数} を返す。"""
+    with open(os.path.join(root, "EULA.md"), encoding="utf-8") as f:
+        eula = len(_EULA_BLANK.findall(f.read()))
+    with open(os.path.join(root, "THIRD_PARTY_NOTICES.md"), encoding="utf-8") as f:
+        notices = f.read().count("要確認")
+    return {"EULA.md": eula, "THIRD_PARTY_NOTICES.md": notices}
+
+
+def _unfinished_message(counts):
+    return "EULA.md の [角括弧] の空欄 %d 件、THIRD_PARTY_NOTICES.md の「要確認」%d 件が残っています" % (
+        counts["EULA.md"], counts["THIRD_PARTY_NOTICES.md"])
+
+
+def build(root=ROOT, out_dir=None, strict=False):
+    """配布 ZIP を作る。EULA / 第三者表記に未記入が残っていれば stderr に「警告: 」を出す。
+    strict=True なら未記入が残っている時は ZIP を作らずに終了する(既存 ZIP は変えない)。"""
     out_dir = out_dir or os.path.join(root, "dist")
     top = "slide-generator-%s" % __version__
     files = collect_files(root)  # 必須ファイルの検査は ZIP を開く前に行う(失敗しても既存 ZIP に触れない)
+    counts = unfinished_counts(root)
+    if any(counts.values()):
+        if strict:
+            raise SystemExit("エラー: " + _unfinished_message(counts) + "。記入してから作り直してください。")
+        print("警告: " + _unfinished_message(counts) + "。販売前に記入してください。", file=sys.stderr)
     os.makedirs(out_dir, exist_ok=True)
     zip_path = os.path.join(out_dir, top + ".zip")
     fd, tmp_path = tempfile.mkstemp(prefix=top + ".", suffix=".tmp", dir=out_dir)
@@ -168,6 +193,6 @@ def build(root=ROOT, out_dir=None):
 
 
 if __name__ == "__main__":
-    path = build()
+    path = build(strict="--strict" in sys.argv[1:])
     print("作成しました: %s" % os.path.relpath(path, ROOT))
     sys.exit(0)

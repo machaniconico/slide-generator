@@ -109,6 +109,7 @@
               <h2 id="design-color-h" class="design-h">色</h2>
               <p class="design-help">配色を選びます。好きな差し色も足せます。</p>
               <div id="design-variants" class="variant-grid" role="radiogroup" aria-labelledby="design-color-h"></div>
+              <p id="design-variant-help" class="design-help design-help-sel hidden"></p>
               <div class="accent-row">
                 <label for="design-accent" class="accent-label">差し色</label>
                 <input type="color" id="design-accent" value="#c34b28" title="見出しや図形の差し色を好きな色に変えます">
@@ -168,7 +169,7 @@
           </div>
           <div class="design-foot">
             <button type="button" class="btn btn-secondary btn-sm" id="design-reset" title="配色・差し色・密度・動きを、テンプレートの標準に戻します（書体は変わりません）。">デザインを標準に戻す</button>
-            <span class="design-foot-note">PPTX に書き出すと、PowerPoint のスライドショーでも同じ動きになります。</span>
+            <span class="design-foot-note">動きを選んで PPTX に書き出すと、PowerPoint のスライドショーでも動きが付きます(標準・発表向けは試験的: PowerPoint 実機で検証中)。</span>
           </div>
         </details>
         <div class="editor-grid">
