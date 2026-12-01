@@ -6,23 +6,25 @@
 
 6 書体 11 ファイル(TTF)は、すべて SIL Open Font License, Version 1.1(OFL 1.1)で提供されています。OFL 1.1 の全文: https://openfontlicense.org 。ライセンス全文は `fonts/licenses/` の各ファイルにあります。
 
-著作権表示は 2 か所を併記します。「フォントファイル内の表記」は各 TTF の name テーブル(nameID 0)、「同梱ライセンスファイルの表記」は `fonts/licenses/` の各ファイルの 1 行目です。同じ書体の Regular / Bold で表記は同一でした。
+著作権表記は、上流(配布元)の OFL に記載された行を主表記とします。同梱ファイルの表記が上流と食い違う箇所は、表の下に「同梱ファイル側の注記」として 1 行ずつ残します。「フォントファイル内の表記」は各 TTF の name テーブル(nameID 0)、「同梱ライセンスファイル」は `fonts/licenses/` の各ファイルの 1 行目です。同じ書体の Regular / Bold で表記は同一でした。
 
-| 書体 | ファイル(`fonts/`) | フォントファイル内の表記(nameID 0) | 同梱ライセンスファイルの表記 | ライセンス全文 |
-|---|---|---|---|---|
-| Noto Sans JP | `NotoSansJP-Regular.ttf`, `NotoSansJP-Bold.ttf` | (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. | Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source' | `OFL-notosansjp.txt` |
-| Shippori Mincho | `ShipporiMincho-Regular.ttf`, `ShipporiMincho-Bold.ttf` | Copyright 2021 The Shippori Mincho Project Authors (https://github.com/fontdasu/ShipporiMincho) | Copyright 2021 The Shippori Mincho Project Authors (https://github.com/fontdasu/ShipporiMincho) | `OFL-shipporimincho.txt` |
-| Zen Maru Gothic | `ZenMaruGothic-Regular.ttf`, `ZenMaruGothic-Bold.ttf` | Copyright 2021 The Zen Maru Gothic Authors (https://github.com/googlefonts/zen-marugothic) | Copyright 2021 The Zen Maru Gothic Project Authors (https://github.com/googlefonts/zen-marugothic) | `OFL-zenmarugothic.txt` |
-| M PLUS Rounded 1c(PowerPoint 上の名前: Rounded Mplus 1c) | `MPLUSRounded1c-Regular.ttf`, `MPLUSRounded1c-Bold.ttf` | Copyright 2016 The Rounded M+ Project Authors. | Copyright 2021 The M+ FONTS Project Authors (https://github.com/coz-m/MPLUS_FONTS) | `OFL-mplusrounded1c.txt` |
-| Dela Gothic One | `DelaGothicOne-Regular.ttf` | Copyright 2020 The Dela Gothic Project Authors (https://github.com/syakuzen/DelaGothic) | Copyright 2020 The Dela Gothic Project Authors (https://github.com/syakuzen/DelaGothic) | `OFL-delagothicone.txt` |
-| BIZ UDPGothic | `BIZUDPGothic-Regular.ttf`, `BIZUDPGothic-Bold.ttf` | Copyright 2022 The BIZ UDGothic Project Authors (https://github.com/googlefonts/morisawa-biz-ud-gothic) | Copyright 2022 The BIZ UDGothic Project Authors (https://github.com/googlefonts/morisawa-biz-ud-mincho) | `OFL-bizudpgothic.txt` |
+| 書体 | ファイル(`fonts/`) | 著作権表記(上流 OFL) | ライセンス全文 |
+|---|---|---|---|
+| Noto Sans JP | `NotoSansJP-Regular.ttf`, `NotoSansJP-Bold.ttf` | Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source' | `OFL-notosansjp.txt` |
+| Shippori Mincho | `ShipporiMincho-Regular.ttf`, `ShipporiMincho-Bold.ttf` | Copyright 2021 The Shippori Mincho Project Authors (https://github.com/fontdasu/ShipporiMincho) | `OFL-shipporimincho.txt` |
+| Zen Maru Gothic | `ZenMaruGothic-Regular.ttf`, `ZenMaruGothic-Bold.ttf` | Copyright 2021 The Zen Maru Gothic Project Authors (https://github.com/googlefonts/zen-marugothic) | `OFL-zenmarugothic.txt` |
+| M PLUS Rounded 1c(PowerPoint 上の名前: Rounded Mplus 1c) | `MPLUSRounded1c-Regular.ttf`, `MPLUSRounded1c-Bold.ttf` | Copyright 2021 The M+ FONTS Project Authors (https://github.com/coz-m/MPLUS_FONTS) | `OFL-mplusrounded1c.txt` |
+| Dela Gothic One | `DelaGothicOne-Regular.ttf` | Copyright 2020 The Dela Gothic Project Authors (https://github.com/syakuzen/DelaGothic) | `OFL-delagothicone.txt` |
+| BIZ UDPGothic | `BIZUDPGothic-Regular.ttf`, `BIZUDPGothic-Bold.ttf` | Copyright 2022 The BIZ UDGothic Project Authors (https://github.com/googlefonts/morisawa-biz-ud-gothic) | `OFL-bizudpgothic.txt` |
 
-表記に差があるのは次の 4 書体です。両方の表記をそのまま載せています。
+出典(上流の表記): Noto Sans JP は https://github.com/google/fonts/blob/main/ofl/notosansjp/OFL.txt 、Zen Maru Gothic は https://github.com/google/fonts/blob/main/ofl/zenmarugothic/OFL.txt 、M PLUS Rounded 1c は https://github.com/coz-m/MPLUS_FONTS/blob/master/OFL.txt 、BIZ UDPGothic は https://github.com/google/fonts/blob/main/ofl/bizudpgothic/METADATA.pb です。Shippori Mincho と Dela Gothic One は、フォントファイル内と同梱ライセンスファイルの表記が一致しており、上流との照合は行っていません。
 
-- M PLUS Rounded 1c: 年(2016 / 2021)とプロジェクト名(Rounded M+ / M+ FONTS)が異なります。
-- Zen Maru Gothic: 「Authors」と「Project Authors」の違いのみです。
-- BIZ UDPGothic: 参照 URL の末尾が異なります(フォントファイル内は `morisawa-biz-ud-gothic`、ライセンスファイル内は `morisawa-biz-ud-mincho`)。
-- Noto Sans JP: 「(c)」と「Copyright」の書き出しの違いのみです。
+同梱ファイル側の注記:
+
+- Noto Sans JP: 同梱 OFL は上流 OFL(https://github.com/google/fonts/blob/main/ofl/notosansjp/OFL.txt)と一致します。フォントファイル内は「(c) 2014-2021 Adobe ...」で、書き出しの書式のみ異なります(METADATA.pb と同じ書式)。
+- Zen Maru Gothic: 同梱 OFL は上流 OFL(https://github.com/google/fonts/blob/main/ofl/zenmarugothic/OFL.txt)と一致します。フォントファイル内は「The Zen Maru Gothic Authors」(「Project」なし)です。
+- M PLUS Rounded 1c: 同梱 OFL は上流 OFL(https://github.com/coz-m/MPLUS_FONTS/blob/master/OFL.txt)と一致します。フォントファイル内の「Copyright 2016 The Rounded M+ Project Authors.」は旧表記です。
+- BIZ UDPGothic: フォントファイル内は上流(https://github.com/google/fonts/blob/main/ofl/bizudpgothic/METADATA.pb)と一致します。同梱 `OFL-bizudpgothic.txt` は URL 末尾が `morisawa-biz-ud-mincho` で、上流 OFL.txt 自体の誤記をそのまま含みます。
 
 参照 URL(フォントファイル内の nameID 11 = 製作者 URL、nameID 14 = ライセンス URL。nameID 13 はいずれも OFL 1.1 の宣言文):
 
@@ -39,8 +41,6 @@
 
 - `fonts/README.md` によると、Noto Sans JP は配布元が可変フォント 1 本のみのため、Regular / Bold の静的フォントに切り出してあります。書体名は変えていません。
 - Web プレビュー用の woff2(`web/static/fonts/`)は 11 ファイル(`*.subset.woff2`。`fonts/` の 11 個の TTF と 1 対 1)です。出自は `fonts/README.md` の記載(同じフォントを JIS X 0208 の範囲に絞って変換したもの)と `web/static/fonts.css` の参照によるもので、woff2 内の name テーブルは読み取り環境に brotli が無く確認していません。著作権表示は対応する TTF と同じものとして上表を参照してください。これらにも同じ OFL 1.1 が適用されます。
-- 要確認: 上記の BIZ UDPGothic の著作権表示は、`OFL-bizudpgothic.txt` の記載どおり「BIZ UDGothic Project Authors」です。UDPGothic 用の表記かどうかは、配布元で確認してください。
-- 要確認: Noto Sans JP の表示は、同ファイルの記載(Adobe、Reserved Font Name 'Source')をそのまま写しています。配布元の最新の表示と一致するか、確認してください。
 - 要確認: `web/static/fonts/` の woff2 ファイルのライセンスファイルが、再配布物に同梱されるか確認してください。
 
 ## 2. mp4-muxer 5.2.2(`web/static/vendor/mp4-muxer-5.2.2.js`)
