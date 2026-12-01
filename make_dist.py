@@ -45,6 +45,12 @@ FONT_LICENSES = [
     "OFL-notosansjp.txt", "OFL-shipporimincho.txt", "OFL-zenmarugothic.txt",
 ]
 FILES += ["fonts/" + n for n in FONT_FILES] + ["fonts/licenses/" + n for n in FONT_LICENSES]
+# Python 依存のライセンス全文(licenses/python/。利用者が pip install する依存の参考として同梱)
+PY_LICENSES = [
+    "Flask", "Jinja2", "MarkupSafe", "Werkzeug", "blinker", "click", "itsdangerous", "lxml",
+    "pillow", "python-pptx", "typing_extensions", "xlsxwriter",
+]
+FILES += ["licenses/python/%s.txt" % n for n in PY_LICENSES]
 # ネイティブテンプレートは templates/catalog.json の "file" に載っている物だけを同梱する
 # (Canva 由来の第三者テンプレートや .bak.pptx 等の作業ファイルは catalog に無いので入らない)
 # 参照解析の起点。ここから辿れるファイルだけを同梱する

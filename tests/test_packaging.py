@@ -169,6 +169,7 @@ class MakeDistTest(unittest.TestCase):  # A3
         have = {n[len(self.top):] for n in self.names}
         for w in want:
             self.assertIn(w, have)
+        self.assertIn("licenses/python/Flask.txt", have)
 
     def test_license_included_when_present(self):
         root = os.path.join(self.tmp, "fake")

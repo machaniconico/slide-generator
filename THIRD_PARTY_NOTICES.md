@@ -40,14 +40,14 @@
 注記:
 
 - `fonts/README.md` によると、Noto Sans JP は配布元が可変フォント 1 本のみのため、Regular / Bold の静的フォントに切り出してあります。書体名は変えていません。
-- Web プレビュー用の woff2(`web/static/fonts/`)は 11 ファイル(`*.subset.woff2`。`fonts/` の 11 個の TTF と 1 対 1)です。出自は `fonts/README.md` の記載(同じフォントを JIS X 0208 の範囲に絞って変換したもの)と `web/static/fonts.css` の参照によるもので、woff2 内の name テーブルは読み取り環境に brotli が無く確認していません。著作権表示は対応する TTF と同じものとして上表を参照してください。これらにも同じ OFL 1.1 が適用されます。
-- 要確認: `web/static/fonts/` の woff2 ファイルのライセンスファイルが、再配布物に同梱されるか確認してください。
+- Web プレビュー用の woff2(`web/static/fonts/`)は 11 ファイル(`*.subset.woff2`。`fonts/` の 11 個の TTF と 1 対 1)です。出自は `fonts/README.md` の記載(同じフォントを JIS X 0208 の範囲に絞って変換したもの)と `web/static/fonts.css` の参照によるもので、2026-12-02 に fontTools + brotli で 11 ファイルすべての name テーブル(nameID 0 著作権 / 1 ファミリー名 / 5 バージョン)を読み、対応する TTF と著作権表記(nameID 0)・バージョン(nameID 5)が一致することを確認しました(BIZ UDPゴシックとしっぽり明朝の Regular / Bold は、サブセット化で日本語のファミリー名(nameID 1)が省略されています)(`fonts/` の TTF から形式変換・サブセット化した物)。著作権表示は対応する TTF と同じものとして上表を参照してください。OFL は改変物(形式変換・サブセット)にも同じ OFL 1.1 を適用する旨を定めており、これらにも同じ OFL 1.1 が適用されます。
+- woff2 のライセンス: woff2 には個別のライセンスファイルを置かず、配布 ZIP の `fonts/licenses/` にある各書体の OFL 全文(`OFL-*.txt`)を参照します。これは配布 ZIP に同梱されます(`make_dist.py` の `FONT_LICENSES`)。
 
 ## 2. mp4-muxer 5.2.2(`web/static/vendor/mp4-muxer-5.2.2.js`)
 
 - ライセンス: MIT License(`web/static/vendor/LICENSE`)
 - 著作権: Copyright (c) 2023 Vanilagy
-- 要確認: 配布元(プロジェクト名・URL)は、リポジトリ内の資料からは確認していません。
+- 配布元: npm パッケージ `mp4-muxer`(https://www.npmjs.com/package/mp4-muxer 、レジストリ上の 5.2.2 は license=MIT、author=Vanilagy)、GitHub https://github.com/Vanilagy/mp4-muxer 。2026-12-02 に確認し、上流 `LICENSE`(MIT、Copyright (c) 2023 Vanilagy)が `web/static/vendor/LICENSE` と全文一致することを確認しました。
 
 ライセンス全文(`web/static/vendor/LICENSE` より):
 
@@ -84,20 +84,19 @@
 | Flask | 3.1.3 | BSD-3-Clause |
 | Werkzeug | 3.1.9 | BSD-3-Clause |
 
-参考: 上記パッケージの依存として同じ venv にインストールされている主なパッケージ(`requirements.txt` には記載なし)。
+各パッケージのライセンス全文は `licenses/python/<パッケージ名>.txt` に、各パッケージのメタデータ(`importlib.metadata` の LICENSE / license_files)からコピーしました(配布 ZIP にも同梱)。BSD の種別は全文の内容(条項数・"endorse" 条項の有無)で判定しました。
+
+参考: 上記パッケージの依存として同じ venv にインストールされている推移依存(`requirements.txt` には記載なし)。
 
 | パッケージ | バージョン | ライセンス |
 |---|---|---|
 | Pillow | 13.0.0 | MIT-CMU |
 | XlsxWriter | 3.3.5 | BSD-2-Clause |
-| Jinja2 | 3.1.6 | BSD(メタデータの分類子。BSD-3-Clause かは要確認) |
+| Jinja2 | 3.1.6 | BSD-3-Clause(全文で確認) |
 | MarkupSafe | 3.0.4 | BSD-3-Clause |
-| itsdangerous | 2.2.0 | BSD(メタデータの分類子。BSD-3-Clause かは要確認) |
+| itsdangerous | 2.2.0 | BSD-3-Clause(全文で確認) |
 | click | 8.5.1 | BSD-3-Clause |
 | blinker | 1.9.0 | MIT |
 | typing_extensions | 4.16.0 | PSF-2.0 |
 
-要確認:
-
-- 製品に Python 依存を同梱して配布する場合、各パッケージのライセンス全文(著作権表示を含む)を同梱する必要があります。本書にはライセンス名のみを記載しています。
-- 配布物にこれらの依存を含めるか(利用者が自分で `pip install` するか)は、本書では確認していません。
+配布の形: 本製品は Python 依存を同梱せず、利用者が `requirements.txt` から `pip install` します。そのため依存の再配布は本製品では行いませんが、参考として上記の全文を `licenses/python/` に同梱しています。依存を同梱して配布する形に変える場合は、これらの全文と著作権表示を必ず付けてください。
