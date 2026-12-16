@@ -245,6 +245,22 @@
     return true;
   }
 
+  /* PNG の data URL が画像として実際にデコードできるか。Image が無い環境(Node)では確かめられないので true。
+     見出しだけ正しい壊れた PNG(例: data:image/png;base64,AAAA)を 3D KPI 背景として受け取らないために使う */
+  async function decodesAsImage(src, ImageCtor) {
+    const Ctor = ImageCtor === undefined ? root.Image : ImageCtor;
+    if (!isPngDataUrl(src)) return false;
+    if (typeof Ctor !== "function") return true;
+    try {
+      const image = new Ctor();
+      image.src = src;
+      await image.decode();
+      return image.naturalWidth > 0 && image.naturalHeight > 0;
+    } catch (err) {
+      return false;
+    }
+  }
+
   /* 後から差し替えの影響を受けない scene の写し(slides / elements / 各要素まで複製)。動画書き出し用 */
   const snapshotScene = (scene) => ({
     ...scene, slides: scene.slides.map((s) => ({ ...s, elements: s.elements.map((el) => ({ ...el })) })),
@@ -263,7 +279,7 @@
   const api = {
     DEFAULT, VARIANTS, DENSITIES, ANIMATIONS, INVALID_SCENE_MESSAGE, MAX_FONT_SIZE,
     normalize, same, isDefault, toContent, isValidScene, initial, isPending, reduce, view, createStore,
-    STATS_SLIDE_INDEX, isPngDataUrl, applyStatsArtToScene, snapshotScene, createStatsArtTracker,
+    STATS_SLIDE_INDEX, isPngDataUrl, decodesAsImage, applyStatsArtToScene, snapshotScene, createStatsArtTracker,
   };
   root.DesignState = api;
   if (typeof module === "object" && module.exports) module.exports = api;

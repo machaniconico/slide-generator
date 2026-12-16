@@ -87,6 +87,7 @@
             <div class="action-group action-utility" role="group" aria-label="テンプレートと下書きの操作">
               <button type="button" class="btn btn-ghost" id="template-change"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4zM4 10h16M10 10v9"/></svg><span class="btn-text">テンプレート<wbr>を変更</span></button>
               <button type="button" class="btn btn-ghost" id="starter-restart"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></svg><span class="btn-text">用途から<wbr>作り直す</span></button>
+              <button type="button" class="btn btn-ghost" id="import-markdown" aria-haspopup="dialog"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4zM7 15V9l3 3 3-3v6M17 9v6M15 13l2 2 2-2"/></svg><span class="btn-text">Markdown<wbr>取込</span></button>
               <button type="button" class="btn btn-ghost" id="import-json"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 14v6h14v-6"/></svg><span class="btn-text">JSONを<wbr>取り込む</span></button>
               <input type="file" id="import-file" accept="application/json,.json" hidden>
               <button type="button" class="btn btn-ghost" id="export-json"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 16v4h14v-4"/></svg><span class="btn-text">JSONを<wbr>保存</span></button>
@@ -96,6 +97,11 @@
                 <button type="button" class="btn btn-secondary" id="present-start" title="全画面でスライドショーを始めます。→ キーかクリックで進み、Esc で終わります。"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5l12 7-12 7z"/></svg>発表</button>
                 <button type="button" class="btn btn-secondary" id="video-export"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h13v12H3zM16 10l5-3v10l-5-3"/></svg><span class="btn-text">動画で<wbr>書き出し</span></button>
               </div>
+              <div class="action-group action-export" role="group" aria-label="画像とPDFで保存">
+                <button type="button" class="btn btn-secondary" id="export-pdf" title="10枚を1つのPDFにして保存します。PowerPoint は不要です。"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6zM14 3v5h5M12 11v6M9.500 14.500 12 17l2.500-2.500"/></svg><span class="btn-label">PDF保存</span></button>
+                <button type="button" class="btn btn-secondary" id="export-png" title="10枚をPNG画像にして、ZIPにまとめて保存します。"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.500 9h.01"/></svg><span class="btn-label">PNG(ZIP)</span></button>
+              </div>
+              <span id="export-status" class="visually-hidden" role="status"></span>
               <button type="button" class="btn btn-primary" id="export-pptx"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="btn-label">PPTXを書き出す</span></button>
             </div>
           </div>
@@ -219,9 +225,11 @@
       <li>用途別の記入例から始める場合は、「用途からすぐに始める」で内容を確認して適用します。入力チェックの項目を押すと、見直す欄へ移動できます。</li>
       <li>左のページ一覧から編集するページを選び、右の入力欄に入力します。入力は自動で保存されます。</li>
       <li>「JSONを取り込む」で保存した内容を読み込めます（900KiBまで）。取り込む前に内容を確認し、問題があれば適用しません。</li>
+      <li>「Markdown取込」に AI が作った構成案やメモを貼り付けると、各ページの入力欄に振り分けます。反映した直後は「前の内容に戻す」で戻せます。</li>
       <li>「デザイン設定」で配色・書体・密度・動きを選べます。「デザインを標準に戻す」でいつでも元に戻せます。</li>
       <li>「発表」で全画面のスライドショーを始められます。→ ・ Space ・ クリックで進み、← で戻り、Esc で終わります。</li>
       <li>「PPTXを書き出す」で10枚のPowerPointファイルをダウンロードします。</li>
+      <li>「PDF保存」と「PNG(ZIP)」は、プレビューを画像にして保存します。PowerPoint は不要ですが、PDF の文字は画像になるため検索や編集はできません。</li>
     </ol>
     <p class="help-note">すべてこのパソコンの中で処理されます。外部サービスへの送信やアカウント登録は不要です。</p>
     <button type="button" class="btn btn-primary" id="help-close">閉じる</button>
@@ -256,6 +264,33 @@
     <div class="dialog-actions">
       <button type="button" class="btn btn-secondary" id="starter-cancel">キャンセル</button>
       <button type="submit" class="btn btn-primary" id="starter-apply">この内容で始める</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="md-dialog" aria-labelledby="md-title" aria-describedby="md-lead">
+  <form id="md-form" method="dialog" novalidate>
+    <h2 id="md-title">Markdownから取り込む</h2>
+    <p id="md-lead" class="dialog-lead">AI が作った構成案やメモを貼り付けると、10枚の入力欄に振り分けます。読み取りはこのブラウザの中だけで行います。</p>
+    <div class="md-columns">
+      <div class="md-input">
+        <div class="md-input-head">
+          <label for="md-text">構成案（Markdown）</label>
+          <button type="button" class="btn btn-secondary" id="md-sample">記入例を入れる</button>
+        </div>
+        <textarea id="md-text" rows="16" spellcheck="false" autocomplete="off" aria-describedby="md-format" placeholder="# 表紙タイトル&#10;> サブタイトル&#10;&#10;## 1つ目のセクション&#10;..."></textarea>
+        <p id="md-format" class="md-format"><code># 表紙</code>、<code>##</code> で3つのセクション（順に 概要・ポイントと数字・流れ）、<code>## まとめ</code> が締めの言葉です。<kbd>Ctrl</kbd>+<kbd>Enter</kbd> でも反映できます。</p>
+      </div>
+      <section class="md-preview" aria-labelledby="md-preview-title">
+        <h3 id="md-preview-title">読み取り結果</h3>
+        <p id="md-status" class="md-status" role="status"></p>
+        <dl id="md-summary" class="md-summary"></dl>
+        <ul id="md-warnings" class="md-warnings" aria-label="確認してほしい点"></ul>
+      </section>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" id="md-cancel">キャンセル</button>
+      <button type="submit" class="btn btn-primary" id="md-apply" disabled>取り込んで反映</button>
     </div>
   </form>
 </dialog>

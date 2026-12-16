@@ -3,6 +3,8 @@ import { estWidth } from "./width_table.js";
 const { groupIds, slideMode, autoSchedule, clickSchedule, scheduleFor, runSchedule, SLIDE_FADE_MS } = globalThis.AnimTimeline;
 import { createPresenter, createStageTilt } from "./present.js";
 import { createVideoExporter } from "./video_export.js";
+import { parseMarkdownToContent, SAMPLE_MARKDOWN } from "./markdown_import.js";
+import { renderSlideImages, downloadName, TOO_LARGE_MESSAGE } from "./slide_export.js";
 // design_state.js も通常の <script>(index.html)がグローバル DesignState に置く(node --test から require するため)
 const DS = globalThis.DesignState;
 
@@ -715,6 +717,12 @@ let statsArtTimer = null, statsArtAbort = null;
 let statsArtQueued = null;         // 待機中(タイマー待ち)の要求 {key, templateId, body}
 let statsArtRunning = null;        // 要求中の Promise(成否を問わず解決し、reject しない)
 const STATS_ART_FLUSH_TIMEOUT_MS = 15000;
+const STATS_ART_UNSYNCED_MESSAGE = "3Dグラフを現在の数値に合わせられなかったため、書き出しを中止しました。サーバーの起動を確認して、もう一度お試しください。";
+
+/* (テンプレート・配色/差し色/密度・数値)の組 */
+const statsOf = (content) => [0, 1, 2].map((i) => [0, 1].map((j) => getPath(content, "sections.1.slides.1.stats." + i + "." + j)));
+const statsArtKey = (templateId, design, content) =>
+  JSON.stringify([templateId, design.variant, design.accent, design.density, statsOf(content)]);
 
 function cancelStatsArt() {
   clearTimeout(statsArtTimer);
@@ -730,8 +738,7 @@ function syncStatsArt() {
   const templateId = state.templateId;
   if (!state.content || !isArt3d(templateId)) { cancelStatsArt(); return; }
   const design = designStore.state.committed;
-  const stats = [0, 1, 2].map((i) => [0, 1].map((j) => getPath(state.content, "sections.1.slides.1.stats." + i + "." + j)));
-  const key = JSON.stringify([templateId, design.variant, design.accent, design.density, stats]);
+  const key = statsArtKey(templateId, design, state.content);
   const src = statsArtCache.get(key);
   if (src) {
     cancelStatsArt();
@@ -741,7 +748,7 @@ function syncStatsArt() {
   if (key === statsArtPending) return;
   cancelStatsArt();
   statsArtPending = key;
-  statsArtQueued = { key, templateId, body: { stats, design } };
+  statsArtQueued = { key, templateId, body: { stats: statsOf(state.content), design } };
   statsArtTimer = setTimeout(startStatsArt, STATS_ART_DELAY_MS);
 }
 
@@ -759,28 +766,40 @@ function startStatsArt() {
   return p;
 }
 
-/* 動画書き出し用: 最新の(テンプレート・配色・数値)の KPI 画像を scene に反映し終えるまで待つ。
-   デバウンス中なら即送信、要求中ならその応答を待つ。非 3D・失敗・時間切れでも reject せず解決する(書き出しは止めない) */
-async function flushStatsArt() {
+/* 書き出し用: 最新の(テンプレート・配色・数値)の KPI 画像を scene に反映し終えるまで待つ。
+   デバウンス中なら即送信、要求中ならその応答を待ち、反映できていなければ 1 回だけ要求し直す。
+   reject はせず、反映できた(または非 3D で不要)なら true、失敗・時間切れなら false。
+   target({templateId, design, content})は書き出す内容の写し。入力中の内容と食い違った場合も false */
+async function flushStatsArt(target) {
   let timer = null;
   try {
-    syncStatsArt();                  // 最新の組に合わせる(キャッシュ済みならここで scene に差し替わる)
-    if (statsArtQueued) startStatsArt();
     const expired = new Promise((resolve) => { timer = setTimeout(() => resolve(true), STATS_ART_FLUSH_TIMEOUT_MS); });
-    let running;
-    // 取り消された古い要求を待っていた場合は、後を継いだ要求も待つ
-    while ((running = statsArtRunning)) {
-      if (await Promise.race([running.then(() => false, () => false), expired])) {
-        console.warn("3D KPI プレビューの更新を待たずに書き出します(時間切れ)");
-        return;
+    const currentKey = () => statsArtKey(state.templateId, designStore.state.committed, state.content);
+    const synced = () => {
+      if (!(target ? isArt3d(target.templateId) : state.content && isArt3d(state.templateId))) return true;
+      const key = currentKey();
+      return (!target || statsArtKey(target.templateId, target.design, target.content) === key) && statsArtCache.has(key);
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      syncStatsArt();                  // 最新の組に合わせる(キャッシュ済みならここで scene に差し替わる)
+      if (statsArtQueued) startStatsArt();
+      let running;
+      // 取り消された古い要求を待っていた場合は、後を継いだ要求も待つ
+      while ((running = statsArtRunning)) {
+        if (await Promise.race([running.then(() => false, () => false), expired])) {
+          console.warn("3D KPI プレビューの更新が時間切れになりました");
+          return false;
+        }
+        if (statsArtRunning === running) statsArtRunning = null;
       }
-      if (statsArtRunning === running) statsArtRunning = null;
+      if (synced()) return true;
     }
   } catch (err) {
     console.warn("3D KPI プレビューを更新できませんでした", err);
   } finally {
     clearTimeout(timer);
   }
+  return false;
 }
 
 /* 失敗(通信・400 など)は画面に出さず、今のプレビューを残す */
@@ -791,6 +810,9 @@ async function requestStatsArt(key, templateId, body) {
     const { res, data } = await postJson("/api/templates/" + encodeURIComponent(templateId) + "/stats-art", body, abort.signal);
     if (!statsArtTracker.isCurrent(ticket, state.templateId)) return;
     if (!res.ok || !data || !DS.isPngDataUrl(data.src)) { console.warn("3D KPI プレビューを更新できませんでした(HTTP " + res.status + ")"); return; }
+    // 200 でも画像として読めない PNG はキャッシュに入れない(入れると同期済み扱いになり、書き出しから 3D 画像が消える)
+    if (!(await DS.decodesAsImage(data.src))) { console.warn("3D KPI プレビューの画像を読み込めませんでした"); return; }
+    if (abort.signal.aborted || !statsArtTracker.isCurrent(ticket, state.templateId)) return;
     if (statsArtCache.size >= STATS_ART_CACHE_MAX) statsArtCache.delete(statsArtCache.keys().next().value);
     statsArtCache.set(key, data.src);
     showStatsArt();
@@ -1484,7 +1506,12 @@ async function videoSource() {
     // 書き出し中に KPI 画像が届いても、事前ロードした画像と食い違わないよう写しを渡す
     loadScene: async (id, d) => {
       const scene = await ensureScene(id, d);
-      await flushStatsArt();
+      // 3D ゲージが数値と揃わないまま保存しない
+      if ((await flushStatsArt({ templateId: id, design: d, content })) === false) {
+        const err = new Error(STATS_ART_UNSYNCED_MESSAGE);
+        err.userMessage = err.message;
+        throw err;
+      }
       // 待つ間にキャッシュが別の scene へ替わっていたら、KPI 画像を反映した最新の方を写す
       const latest = state.scenes.get(sceneKey(id, d)) || scene;
       return DS.snapshotScene(latest);
@@ -1861,8 +1888,8 @@ function renderUndo() {
     return;
   }
   const p = snap.appliedPurposeId ? purposeById(snap.appliedPurposeId) : null;
-  $("#undo-text").textContent = p
-    ? "「" + p.name + "」の記入例を適用しました。"
+  $("#undo-text").textContent = snap.source === "markdown" ? "Markdownの内容を反映しました。"
+    : p ? "「" + p.name + "」の記入例を適用しました。"
     : "用途の記入例を適用しました。";
   bar.classList.remove("hidden");
 }
@@ -2202,6 +2229,178 @@ async function undoStarter() {
   }
 }
 
+/* ---------- Markdown 取込 ---------- */
+let mdResult = null;
+let mdTimer = null;
+
+function renderMarkdownPreview() {
+  clearTimeout(mdTimer);
+  mdTimer = null;
+  const text = $("#md-text").value;
+  const summary = $("#md-summary"), warnings = $("#md-warnings"), status = $("#md-status");
+  summary.textContent = "";
+  warnings.textContent = "";
+  mdResult = text.trim() && state.content ? parseMarkdownToContent(text, state.content) : null;
+  const ready = Boolean(mdResult && mdResult.appliedCount);
+  $("#md-apply").disabled = !ready;
+  status.classList.toggle("is-empty", !ready);
+  if (!mdResult) { status.textContent = "貼り付けると、ここに読み取り結果が出ます。"; return; }
+  const { content, detected } = mdResult;
+  const notes = mdResult.warnings.length;
+  status.textContent = !ready ? "取り込める項目がありません。「#」「##」の見出しと箇条書きを確認してください。"
+    : mdResult.appliedCount + "欄を読み取りました" + (notes ? "（確認してほしい点 " + notes + "件）。" : "。");
+  const row = (label, value, found) => {
+    const wrap = document.createElement("div");
+    wrap.className = found ? "is-found" : "is-kept";
+    const dt = document.createElement("dt");
+    dt.textContent = label;
+    const dd = document.createElement("dd");
+    dd.textContent = value;
+    wrap.append(dt, dd);
+    summary.appendChild(wrap);
+  };
+  const title = [content.title_top, content.title_mid, content.title_bottom].filter(Boolean).join(" / ");
+  row("表紙", detected.title ? title : "現在のまま", detected.title);
+  content.sections.forEach((section, i) => {
+    const found = detected.sectionNames[i];
+    row("セクション" + (i + 1), found ? section.name : section.name + "（現在のまま）", found);
+  });
+  const count = (label, n, max) => row(label, n ? n + " / " + max + "件" : "現在のまま", n > 0);
+  row("概要", detected.overview ? detected.overview + "項目" : "現在のまま", detected.overview > 0);
+  count("カード", detected.cards, 4);
+  count("数値", detected.stats, 3);
+  count("流れ", detected.timeline, 3);
+  row("締めの言葉", detected.closing ? content.closing_quote : "現在のまま", detected.closing);
+  for (const message of mdResult.warnings) {
+    const li = document.createElement("li");
+    li.textContent = message;
+    warnings.appendChild(li);
+  }
+}
+
+function openMarkdownDialog() {
+  if (!state.content || !state.templateId) return;
+  // 切替待ちのテンプレートが、開いている間に画面を差し替えないようにする
+  cancelTemplateSelect();
+  renderMarkdownPreview();
+  $("#md-dialog").showModal();
+  $("#md-text").focus();
+}
+
+function applyMarkdown(event) {
+  event.preventDefault();
+  if (!state.content || !state.templateId) return;
+  renderMarkdownPreview();           // 入力直後の送信でも、今の文章と今の内容を基に作る
+  if (!mdResult || !mdResult.appliedCount) return;
+  const snapshot = {
+    content: structuredClone(state.content),
+    templateId: state.templateId,
+    activeSlide: state.activeSlide,
+    purposeId: state.purposeId,
+    source: "markdown",
+  };
+  const next = mdResult.content;
+  // 配色などの設定は文章の取込では変えない
+  if (state.content.design === undefined) delete next.design;
+  else next.design = structuredClone(state.content.design);
+  state.content = next;
+  state.undoSnapshot = snapshot;
+  state.activeSlide = 0;
+  state.purposeId = null;
+  $("#md-dialog").close("applied");
+  $("#validation-summary").classList.add("hidden");
+  renderEditor();
+  markDirty();
+  persistDraft();
+}
+
+function bindMarkdownImport() {
+  const dialog = $("#md-dialog"), text = $("#md-text"), opener = $("#import-markdown");
+  opener.addEventListener("click", openMarkdownDialog);
+  text.addEventListener("input", () => {
+    clearTimeout(mdTimer);
+    mdTimer = setTimeout(renderMarkdownPreview, 150);
+  });
+  text.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+    e.preventDefault();
+    $("#md-form").requestSubmit();
+  });
+  $("#md-sample").addEventListener("click", () => {
+    if (text.value.trim() && text.value !== SAMPLE_MARKDOWN &&
+        !window.confirm("入力中の文章を記入例に置き換えます。よろしいですか？")) return;
+    text.value = SAMPLE_MARKDOWN;
+    renderMarkdownPreview();
+    text.focus();
+    text.setSelectionRange(0, 0);
+    text.scrollTop = 0;
+  });
+  $("#md-cancel").addEventListener("click", () => dialog.close());
+  $("#md-form").addEventListener("submit", applyMarkdown);
+  // キャンセル・Escape は開いたボタンへ、反映した時は編集画面の見出しへ戻す。貼り付けた文章は残す
+  dialog.addEventListener("close", () => {
+    if (dialog.returnValue === "applied") focusEditorTitle();
+    else opener.focus();
+    dialog.returnValue = "";
+  });
+}
+
+/* ---------- PDF / PNG(ZIP) 書き出し ---------- */
+const SLIDE_EXPORTS = {
+  pdf: { button: "#export-pdf", label: "PDF保存", busy: "PDF生成中…", extension: "pdf", done: "PDFを保存しました。" },
+  png_zip: { button: "#export-png", label: "PNG(ZIP)", busy: "PNG生成中…", extension: "zip", done: "PNG画像をZIPで保存しました。" },
+};
+let slideExporting = false;
+
+async function exportSlides(format) {
+  if (slideExporting || !state.content || !state.templateId) return;
+  slideExporting = true;
+  const spec = SLIDE_EXPORTS[format];
+  const button = $(spec.button), status = $("#export-status");
+  // disabled にするとフォーカスが外れるので、aria-disabled と実行中フラグで二度押しを防ぐ
+  for (const other of Object.values(SLIDE_EXPORTS)) $(other.button).setAttribute("aria-disabled", "true");
+  button.setAttribute("aria-busy", "true");
+  button.querySelector(".btn-label").textContent = spec.busy;
+  status.textContent = spec.busy;
+  try {
+    await settleDesign();
+    const source = await videoSource();
+    if (!source) return;
+    const scene = await source.loadScene(source.templateId, source.design);
+    const { slides, width } = await renderSlideImages(scene, source);
+    let res;
+    try {
+      res = await fetch("/api/export-slides", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format, filename: source.title, slides }),
+      });
+    } catch (err) {
+      toast(NETWORK_ERROR_MESSAGE, true);
+      return;
+    }
+    if (!res.ok) {
+      let data = null;
+      try { data = await res.json(); } catch (e) { data = null; }
+      toast(httpErrorMessage(res, data, "書き出しに失敗しました。"), true);
+      return;
+    }
+    const name = downloadName(res.headers.get("Content-Disposition"), "slides." + spec.extension);
+    downloadBlob(await res.blob(), name);
+    toast(spec.done + (width < 1920 ? "（容量に収めるため横" + width + "pxで作成しました）" : ""));
+  } catch (err) {
+    console.warn("画像の書き出しに失敗しました", err);
+    toast(err.userMessage || (err.message === TOO_LARGE_MESSAGE ? TOO_LARGE_MESSAGE
+      : "スライドを画像にできませんでした。サーバーの起動を確認して、もう一度お試しください。"), true);
+  } finally {
+    slideExporting = false;
+    for (const other of Object.values(SLIDE_EXPORTS)) $(other.button).removeAttribute("aria-disabled");
+    button.removeAttribute("aria-busy");
+    button.querySelector(".btn-label").textContent = spec.label;
+    status.textContent = "";
+  }
+}
+
 /* ---------- init ---------- */
 async function init() {
   // 閉じる時は未保存の変更を 1 回保存してみる。保存できない時は離脱を確認する
@@ -2297,6 +2496,8 @@ async function init() {
     markDirty();
   });
   bindDesignPanel();
+  bindMarkdownImport();
+  for (const [format, spec] of Object.entries(SLIDE_EXPORTS)) $(spec.button).addEventListener("click", () => exportSlides(format));
   const stage = $("#present-stage");
   presenter = createPresenter({
     stage,

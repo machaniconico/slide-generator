@@ -420,6 +420,8 @@ class AllRoutes5xxTests(unittest.TestCase):
                              lambda: mock.patch("web_app.validate_payload", side_effect=boom)),
             "api_generate": ("POST", "/api/generate", payload(),
                              lambda: mock.patch("generate_from_template.generate_presentation", side_effect=boom)),
+            "api_export_slides": ("POST", "/api/export-slides", {"format": "pdf", "slides": []},
+                                  lambda: mock.patch("web_app._decode_export_slides", side_effect=boom)),
             "index": ("GET", "/", None, lambda: mock.patch("web_app.send_from_directory", side_effect=boom)),
             "static": ("GET", "/static/app.js", None,
                        lambda: mock.patch.object(app, "get_send_file_max_age", side_effect=boom)),

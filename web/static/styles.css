@@ -121,6 +121,8 @@ h1, h2, h3, .brand-name, .card-name, .starter-name { font-feature-settings: "pal
 .btn:hover { border-color: var(--ink); }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
+.btn[aria-busy="true"] { opacity: 1; border-color: var(--primary); color: var(--primary-hover); font-weight: 700; }
 .btn-secondary { background: var(--surface); }
 .btn-ghost { border-color: transparent; background: transparent; }
 .btn-ghost:hover { border-color: transparent; background: var(--track); }
@@ -203,11 +205,11 @@ h1, h2, h3, .brand-name, .card-name, .starter-name { font-feature-settings: "pal
 .empty, .state { padding: 40px 28px; text-align: center; color: var(--muted); }
 
 /* ---------- dialogs ---------- */
-#starter-dialog, #video-dialog {
+#starter-dialog, #video-dialog, #md-dialog {
   width: calc(100% - 32px); max-width: 520px; padding: 0;
   border: 1px solid var(--line); border-radius: var(--radius-l); color: var(--ink); box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.35);
 }
-#starter-dialog::backdrop, #video-dialog::backdrop { background: rgba(20, 22, 27, 0.55); }
+#starter-dialog::backdrop, #video-dialog::backdrop, #md-dialog::backdrop { background: rgba(20, 22, 27, 0.55); }
 #starter-form, #video-dialog form { padding: 24px; }
 #starter-form h2, #video-title { margin-top: 0; font-size: 20px; }
 #starter-outline { padding-left: 20px; margin: 8px 0 16px; font-size: 14px; }
@@ -219,6 +221,36 @@ h1, h2, h3, .brand-name, .card-name, .starter-name { font-feature-settings: "pal
 .video-options select { min-height: 44px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
 #video-progress { display: block; width: 100%; accent-color: var(--primary); }
 #video-status { min-height: 1.5em; margin: 8px 0; font-size: 14px; color: var(--muted); }
+
+/* Markdown 取込: 左に貼り付け、右に読み取り結果。操作はスクロールしても下に残す */
+#md-dialog { max-width: 940px; max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; }
+#md-form { padding: 24px 24px 0; }
+#md-title { margin: 0 0 4px; font-size: 20px; font-feature-settings: "palt"; }
+#md-lead { margin: 0 0 16px; }
+.md-columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.md-input-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.md-input-head label { font-size: 14px; font-weight: 700; }
+#md-text {
+  display: block; width: 100%; min-height: 200px; max-height: 52dvh; padding: 12px 14px; resize: vertical;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 14px; line-height: 1.7;
+}
+#md-text:hover { border-color: var(--muted); }
+.md-format { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.md-format code, .md-format kbd { padding: 0 4px; border-radius: 4px; background: var(--track); color: var(--ink); font-size: 12px; }
+.md-preview { min-width: 0; padding: 14px 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.md-preview h3 { margin: 0 0 4px; font-size: 14px; }
+.md-status { margin: 0; font-size: 13px; font-weight: 700; color: var(--saved); }
+.md-status.is-empty { font-weight: 400; color: var(--muted); }
+.md-summary { margin: 8px 0 0; font-size: 13px; }
+.md-summary > div { display: grid; grid-template-columns: 7em minmax(0, 1fr); gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.md-summary dt { color: var(--muted); }
+.md-summary dd { margin: 0; overflow-wrap: anywhere; }
+.md-summary .is-found dd { font-weight: 700; }
+.md-summary .is-kept dd { color: var(--muted); }
+.md-warnings { margin: 10px 0 0; padding: 8px 12px 8px 28px; font-size: 12px; line-height: 1.6; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius); }
+.md-warnings:empty { display: none; }
+#md-dialog .dialog-actions { position: sticky; bottom: 0; margin: 16px -24px 0; padding: 12px 24px; background: var(--surface); border-top: 1px solid var(--line); }
 
 .dialog-backdrop {
   position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px;
@@ -248,6 +280,12 @@ h1, h2, h3, .brand-name, .card-name, .starter-name { font-feature-settings: "pal
 .action-utility .btn { padding: 8px 10px; font-size: 13px; gap: 6px; color: var(--muted); }
 .action-utility .btn:hover { color: var(--ink); }
 .action-present { gap: 6px; }
+/* PDF と PNG は 1 組の「画像で保存」。枠を共有して、塗りの PPTX より弱く見せる */
+.action-export { gap: 0; flex-wrap: nowrap; }
+.action-export .btn { padding: 8px 12px; white-space: nowrap; }
+.action-export .btn:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.action-export .btn:last-child { margin-left: -1px; border-radius: 0 var(--radius) var(--radius) 0; }
+.action-export .btn:hover, .action-export .btn:focus-visible { position: relative; z-index: 1; }
 #export-pptx { padding: 8px 20px; }
 .save-status { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .save-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
@@ -563,7 +601,11 @@ body.present-open { overflow: hidden; }
   .page-title { font-size: 26px; }
   .cards { grid-template-columns: minmax(0, 1fr); }
   .action-main { width: 100%; margin: 0; }
-  .action-utility, .action-present { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }
+  .action-utility, .action-present, .action-export { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: 100%; }
+  .action-utility { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .action-export { gap: 0; }
+  .md-columns { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  #md-text { min-height: 180px; height: 32dvh; }
   .action-utility { padding: 0 0 8px; border-right: 0; border-bottom: 1px solid var(--line-strong); }
   .action-utility .btn { border-color: var(--line); background: var(--surface); padding: 8px 6px; font-size: 12px; }
   #export-pptx { width: 100%; }
@@ -588,15 +630,18 @@ body.present-open { overflow: hidden; }
   .editor-head .page-title { font-size: 20px; }
   .editor-head .page-lead { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.5; }
 
-  /* 副操作は 4 列のツールバー 1 段、主操作は 発表・動画・PPTX の 1 段 */
+  /* 副操作は 5 列のツールバー 1 段。主操作は 発表・動画・PDF・PNG の 1 段と、幅いっぱいの PPTX */
   .editor-actions { gap: 8px; }
   .editor-actions .btn-text { text-align: center; word-break: keep-all; }   /* 折り返しは index.html の <wbr> の位置だけ */
-  .action-utility { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-  .action-utility .btn { flex-direction: column; gap: 2px; min-width: 0; min-height: 52px; padding: 5px 0; border: 0; border-radius: var(--radius-s); font-size: 12px; line-height: 1.25; }
-  .action-main { flex-wrap: nowrap; align-items: stretch; gap: 8px; }
-  .action-present { display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: stretch; width: auto; }
-  .action-present .btn { flex-direction: column; gap: 2px; width: 64px; min-height: 56px; padding: 5px 2px; font-size: 12px; line-height: 1.25; }
-  #export-pptx { flex: 1; width: auto; min-width: 0; padding: 8px; }
+  .action-utility { grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .action-utility .btn { flex-direction: column; gap: 2px; min-width: 0; min-height: 52px; padding: 5px 0; border: 0; border-radius: var(--radius-s); font-size: 11px; line-height: 1.25; font-feature-settings: "palt"; }
+  .action-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 8px; }
+  .action-present, .action-export { align-items: stretch; width: auto; min-width: 0; }
+  .action-present .btn, .action-export .btn { flex-direction: column; gap: 2px; min-width: 0; min-height: 52px; padding: 5px 2px; font-size: 12px; line-height: 1.25; }
+  #export-pptx { grid-column: 1 / -1; min-width: 0; padding: 8px; }
+  #md-dialog { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+  #md-form { padding: 16px 16px 0; }
+  #md-dialog .dialog-actions { margin: 12px -16px 0; padding: 10px 16px; }
 
   /* ページ一覧は小さめのフィルムストリップにする */
   .editor-grid { gap: 8px; }

@@ -316,6 +316,7 @@ export function createVideoExporter({ dialog, getSource, download }) {
       progress.value = 0;
       status.textContent = signal.aborted ? "動画の書き出しを中止しました。"
         : error.message === UNSUPPORTED ? UNSUPPORTED
+        : error.userMessage ? error.userMessage
         : "動画を書き出せませんでした。少し待ってからもう一度お試しください。";
     } finally {
       active = null;

@@ -7,13 +7,19 @@ import io
 import json
 import logging
 import os
+import re
+import struct
 import sys
 import tempfile
 import threading
+import unicodedata
 import urllib.parse
 import uuid
+import zipfile
+import zlib
 
-from flask import Flask, jsonify, request, send_file, send_from_directory
+from flask import Flask, Response, jsonify, request, send_file, send_from_directory
+from PIL import Image
 from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 import animation
@@ -32,6 +38,14 @@ STATIC_DIR = os.path.join(WEB_DIR, "static")
 INDEX_PATH = os.path.join(WEB_DIR, "index.html")
 
 MAX_BODY = 1024 * 1024
+# 画像書き出し(/api/export-slides)だけは PNG 10 枚を base64 で受けるので上限が別。
+# 復号後の合計 20MiB が base64 で約 26.7MiB になるため、ボディは 28MiB まで。
+MAX_EXPORT_BODY = 28 * 1024 * 1024
+MAX_EXPORT_SLIDES = 10
+MAX_EXPORT_SLIDE_BYTES = 4 * 1024 * 1024
+MAX_EXPORT_TOTAL_BYTES = 20 * 1024 * 1024
+MAX_EXPORT_SIZE = (2560, 1440)
+PNG_DATA_PREFIX = "data:image/png;base64,"
 # 入力上限(1MiB のボディ上限より手前で、フィールド単位の日本語メッセージを返すための値)
 MAX_FIELD_CHARS = 2000      # 1 フィールドの文字数
 MAX_TOTAL_CHARS = 30000     # 全フィールドの合計文字数
@@ -617,13 +631,23 @@ def _reject_foreign_host():
     return None
 
 
+def _body_limit():
+    """このリクエストに許すボディの上限。画像書き出し以外は MAX_BODY。"""
+    return MAX_EXPORT_BODY if request.endpoint == "api_export_slides" else MAX_BODY
+
+
+@app.before_request
+def _set_body_limit():
+    request.max_content_length = _body_limit()
+
+
 @app.before_request
 def _limit_unsized_body():
-    """Content-Length の無いボディ(チャンク転送等)にも MAX_BODY の上限をかける。
+    """Content-Length の無いボディ(チャンク転送等)にも同じ上限をかける。
 
     Werkzeug は長さ不明のボディを MAX_CONTENT_LENGTH で黙って切り詰めるだけなので、
     切り詰め後の内容が正しい JSON だと上限超過が素通りする。ここで生の入力を
-    MAX_BODY + 1 バイトまで読み、超えていれば 413 にする。収まれば読んだ内容を
+    上限 + 1 バイトまで読み、超えていれば 413 にする。収まれば読んだ内容を
     Content-Length 付きのボディとして差し戻す。
     """
     env = request.environ
@@ -633,13 +657,14 @@ def _limit_unsized_body():
     raw = env.get("wsgi.input")
     if raw is None:
         return None
+    limit = _body_limit()
     buf = bytearray()
-    while len(buf) <= MAX_BODY:
-        chunk = raw.read(MAX_BODY + 1 - len(buf))
+    while len(buf) <= limit:
+        chunk = raw.read(limit + 1 - len(buf))
         if not chunk:
             break
         buf += chunk
-    if len(buf) > MAX_BODY:
+    if len(buf) > limit:
         raise RequestEntityTooLarge()
     env["wsgi.input"] = io.BytesIO(bytes(buf))
     env["CONTENT_LENGTH"] = str(len(buf))
@@ -676,29 +701,42 @@ def _guard_write(*, content_type_error=415):
     return None
 
 
+# 文字列の外で意味を持つ文字(開き引用符か括弧)
+_JSON_QUOTE_OR_BRACKET = re.compile(rb'["\[\]{}]')
+
+
 def _nesting_too_deep(raw):
-    """JSON 文字列リテラルの外の括弧深さを走査(デコード前に RecursionError を防ぐ)。"""
+    """JSON 文字列リテラルの外の括弧深さを走査(デコード前に RecursionError を防ぐ)。
+    画像の base64(数十 MiB の文字列)や大量のエスケープが来るので、追加メモリは一定にし、
+    文字列の中身は bytes.find で次の引用符まで飛ばす。"""
     limit = MAX_DEPTH + 2  # リクエスト全体の包み(1 段)+ 余裕分
     depth = 0
-    in_str = False
-    esc = False
-    for b in raw:
-        if in_str:
-            if esc:
-                esc = False
-            elif b == 0x5C:
-                esc = True
-            elif b == 0x22:
-                in_str = False
-        elif b == 0x22:
-            in_str = True
-        elif b in (0x5B, 0x7B):
+    pos = 0
+    while True:
+        match = _JSON_QUOTE_OR_BRACKET.search(raw, pos)
+        if match is None:
+            return False
+        pos = match.end()
+        first = raw[match.start()]
+        if first == 0x22:
+            end = raw.find(b'"', pos)
+            while end != -1:
+                # 直前のバックスラッシュが奇数個ならエスケープされた引用符(開き引用符で必ず止まる)
+                back = end - 1
+                while raw[back] == 0x5C:
+                    back -= 1
+                if (end - 1 - back) % 2 == 0:
+                    break
+                end = raw.find(b'"', end + 1)
+            if end == -1:
+                return False    # 閉じていない文字列は末尾まで中身
+            pos = end + 1
+        elif first in (0x5B, 0x7B):
             depth += 1
             if depth > limit:
                 return True
-        elif b in (0x5D, 0x7D):
+        else:
             depth -= 1
-    return False
 
 
 def _json_body():
@@ -895,6 +933,216 @@ def api_generate():
                      download_name="slides_%s.pptx" % template_id)
 
 
+# ---------- 画像 / PDF 書き出し ----------
+
+# PNG の色の種類 → 許されるビット深度 / 1 画素のチャンネル数
+_PNG_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+_PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+# Adam7 の各パスの (開始 x, 開始 y, x の間隔, y の間隔)
+_ADAM7_PASSES = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+
+
+def _png_is_complete(raw):
+    """先頭だけが長さ 13 の IHDR で、IEND(長さ 0)で終わり、全チャンクの長さと CRC が揃っているか。
+
+    Pillow は画素が揃っていれば IEND や CRC が欠けた PNG も読めてしまうので、load() とは別に確かめる。
+    IEND の後ろに余りがあるもの、IEND が長さを持つものは壊れた PNG として扱う。
+    IHDR の寸法・色の種類とビット深度の組・圧縮/フィルタ/インターレース方式、IDAT が 1 つ以上連続していること、
+    IDAT の zlib が過不足なく終わり、展開後の長さが寸法から決まる長さ(各行のフィルタ 1 バイト込み)と一致することも確かめる。
+    """
+    view = memoryview(raw)
+    if bytes(view[:8]) != b"\x89PNG\r\n\x1a\n":
+        return False
+    pos = 8    # 署名
+    first = True
+    decomp = None    # IHDR を読んだら作る zlib の展開器
+    expected = 0     # 展開後のちょうどの長さ(IHDR から計算)
+    total = 0
+    idat = "before"  # before → in → after。IDAT は連続した 1 か所だけ
+    while pos + 12 <= len(view):
+        length = int.from_bytes(view[pos:pos + 4], "big")
+        ctype = bytes(view[pos + 4:pos + 8])
+        end = pos + 12 + length
+        if end > len(view) or zlib.crc32(view[pos + 4:end - 4]) != int.from_bytes(view[end - 4:end], "big"):
+            return False
+        if first and (ctype != b"IHDR" or length != 13):
+            return False
+        if not first and ctype == b"IHDR":    # IHDR は先頭の 1 つだけ
+            return False
+        if first:
+            width, height, depth, color, compression, filter_method, interlace = struct.unpack(
+                ">IIBBBBB", view[pos + 8:pos + 21])
+            if not (1 <= width <= MAX_EXPORT_SIZE[0] and 1 <= height <= MAX_EXPORT_SIZE[1]):
+                return False
+            if compression != 0 or filter_method != 0 or interlace not in (0, 1):
+                return False
+            if depth not in _PNG_DEPTHS.get(color, ()):
+                return False
+            bits = _PNG_CHANNELS[color] * depth
+            if interlace == 0:
+                expected = height * (1 + (width * bits + 7) // 8)
+            else:
+                # Adam7: 7 回のパスそれぞれが、空でなければ行ごとにフィルタ 1 バイトを持つ
+                for x0, y0, dx, dy in _ADAM7_PASSES:
+                    pw = (width - x0 + dx - 1) // dx
+                    ph = (height - y0 + dy - 1) // dy
+                    if pw > 0 and ph > 0:
+                        expected += ph * (1 + (pw * bits + 7) // 8)
+            decomp = zlib.decompressobj()
+        first = False
+        if ctype == b"IDAT":
+            if idat == "after":
+                return False
+            idat = "in"
+            # CRC が正しくても中身の zlib が途中で切れたもの・爆弾・長さ違いを弾く。展開量は expected + 1 までに抑える
+            data = bytes(view[pos + 8:end - 4])
+            try:
+                while data:
+                    if decomp.eof:
+                        return False
+                    out = decomp.decompress(data, expected - total + 1)
+                    total += len(out)
+                    if total > expected:
+                        return False
+                    data = decomp.unconsumed_tail
+            except zlib.error:
+                return False
+        elif idat == "in":
+            idat = "after"
+        if ctype == b"IEND":
+            return (length == 0 and end == len(view) and idat == "after"
+                    and decomp.eof and decomp.unused_data == b"" and total == expected)
+        pos = end
+    return False
+
+
+def _decode_export_slides(slides):
+    """PNG の data URL の配列を検証し、(生の PNG, 読み込み済み画像) の配列を返す。違反は ValueError。"""
+    if not isinstance(slides, list) or not 1 <= len(slides) <= MAX_EXPORT_SLIDES:
+        raise ValueError("slides は1〜%d件の配列で送信してください。" % MAX_EXPORT_SLIDES)
+    decoded = []
+    total = 0
+    for number, src in enumerate(slides, 1):
+        if not isinstance(src, str) or not src.startswith(PNG_DATA_PREFIX):
+            raise ValueError("%d枚目は PNG の data URL で送信してください。" % number)
+        payload = src[len(PNG_DATA_PREFIX):]
+        too_large = "%d枚目の画像が大きすぎます（1枚%dMiBまで）。" % (number, MAX_EXPORT_SLIDE_BYTES // (1024 * 1024))
+        # 復号する前に長さで弾く(+4 は base64 の端数)
+        if len(payload) > MAX_EXPORT_SLIDE_BYTES * 4 // 3 + 4:
+            raise ValueError(too_large)
+        try:
+            raw = base64.b64decode(payload, validate=True)
+        except ValueError:
+            raise ValueError("%d枚目の base64 が正しくありません。" % number) from None
+        if len(raw) > MAX_EXPORT_SLIDE_BYTES:
+            raise ValueError(too_large)
+        total += len(raw)
+        if total > MAX_EXPORT_TOTAL_BYTES:
+            raise ValueError("画像の合計が大きすぎます（%dMiBまで）。" % (MAX_EXPORT_TOTAL_BYTES // (1024 * 1024)))
+        broken = "%d枚目は読み込める PNG 画像ではありません。" % number
+        unreadable = (OSError, SyntaxError, ValueError, Image.DecompressionBombError)
+        try:
+            image = Image.open(io.BytesIO(raw))
+        except unreadable:
+            raise ValueError(broken) from None
+        if image.format != "PNG":
+            raise ValueError(broken)
+        # 画素を展開する前にヘッダの寸法で弾く
+        if image.width > MAX_EXPORT_SIZE[0] or image.height > MAX_EXPORT_SIZE[1]:
+            raise ValueError("%d枚目の画像の寸法が大きすぎます（%d×%dまで）。" % ((number,) + MAX_EXPORT_SIZE))
+        if not _png_is_complete(raw):
+            raise ValueError(broken)
+        try:
+            image.load()    # 画素データが壊れている PNG はここで失敗する
+        except unreadable:
+            raise ValueError(broken) from None
+        decoded.append((raw, image))
+    return decoded
+
+
+def _build_png_zip(slides):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        for number, (raw, _image) in enumerate(slides, 1):
+            archive.writestr("slide_%02d.png" % number, raw)
+    return buf.getvalue()
+
+
+def _build_pdf(slides):
+    pages = []
+    for _raw, image in slides:
+        rgba = image.convert("RGBA")
+        page = Image.new("RGB", rgba.size, (255, 255, 255))     # 透過は白地に合成する
+        page.paste(rgba, mask=rgba.getchannel("A"))
+        pages.append(page)
+    buf = io.BytesIO()
+    # PDF 内の画像は JPEG になるため、文字の輪郭と色が崩れないよう画質を上げ、色差を間引かない
+    pages[0].save(buf, format="PDF", resolution=150.0, save_all=True, append_images=pages[1:],
+                  quality=95, subsampling=0)
+    return buf.getvalue()
+
+
+_WINDOWS_RESERVED = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(?:\.|$)", re.IGNORECASE)
+
+
+def _safe_download_name(name, extension):
+    """利用者が指定した名前を、どの OS でも保存できるファイル名(拡張子つき)にする。"""
+    text = unicodedata.normalize("NFC", name or "")
+    # 制御文字・サロゲート・行区切り・表示順を入れ替える文字は捨てる
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cs", "Zl", "Zp")
+                   and not ("\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069" or c in "\u200e\u200f\u061c"))
+    text = re.sub(r'[<>:"/\\|?*;]', "_", text).strip(". ")
+    if text.lower().endswith("." + extension):
+        text = text[:-len(extension) - 1]
+    text = text.encode("utf-8")[:150].decode("utf-8", "ignore").strip(". ")
+    if _WINDOWS_RESERVED.match(text):
+        text = "_" + text
+    return "%s.%s" % (text or "slides", extension)
+
+
+def _attachment_response(blob, mimetype, filename):
+    """ASCII の filename と UTF-8 の filename* を併記した添付応答。"""
+    stem, extension = filename.rsplit(".", 1)
+    ascii_stem = re.sub(r"[^A-Za-z0-9._ -]+", "", stem).strip(". ") or "slides"
+    response = Response(blob, mimetype=mimetype)
+    response.headers.set("Content-Disposition", "attachment", **{
+        "filename": "%s.%s" % (ascii_stem, extension),
+        "filename*": "UTF-8''" + urllib.parse.quote(filename, safe="!#$&+-.^_`|~"),
+    })
+    return response
+
+
+# 形式 → (作り方, MIME, 拡張子)
+EXPORT_FORMATS = {
+    "png_zip": (_build_png_zip, "application/zip", "zip"),
+    "pdf": (_build_pdf, "application/pdf", "pdf"),
+}
+
+
+@app.post("/api/export-slides")
+def api_export_slides():
+    guard = _guard_write()
+    if guard:
+        return guard
+    data, err = _json_body()
+    if err:
+        return err
+    if not isinstance(data, dict):
+        return jsonify({"error": "JSONのオブジェクトで送信してください。"}), 400
+    export_format = data.get("format")
+    if not isinstance(export_format, str) or export_format not in EXPORT_FORMATS:
+        return jsonify({"error": "format は png_zip か pdf を指定してください。"}), 400
+    filename = data.get("filename")
+    if filename is not None and not isinstance(filename, str):
+        return jsonify({"error": "filename は文字列で指定してください。"}), 400
+    try:
+        slides = _decode_export_slides(data.get("slides"))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    build, mimetype, extension = EXPORT_FORMATS[export_format]
+    return _attachment_response(build(slides), mimetype, _safe_download_name(filename, extension))
+
+
 @app.get("/")
 def index():
     return send_from_directory(WEB_DIR, "index.html")
@@ -912,6 +1160,7 @@ def _log_exception(where):
 _FAIL_MESSAGES = {
     "api_scene": "プレビューの作成に失敗しました。",
     "api_generate": "書き出しに失敗しました。内容を確認して再度お試しください。",
+    "api_export_slides": "画像・PDFの書き出しに失敗しました。もう一度お試しください。",
 }
 
 
@@ -930,7 +1179,7 @@ def unhandled(e):
 
 @app.errorhandler(413)
 def too_large(_e):
-    return jsonify({"error": "リクエストが大きすぎます（上限1MiB）。"}), 413
+    return jsonify({"error": "リクエストが大きすぎます（上限%dMiB）。" % (_body_limit() // (1024 * 1024))}), 413
 
 
 @app.errorhandler(404)

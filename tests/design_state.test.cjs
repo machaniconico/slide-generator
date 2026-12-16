@@ -848,23 +848,69 @@ test('blocker_statsart_flush_resolves_on_failure_cache_and_non_3d', async () => 
   fail.content.value = '15%';
   const flushing = fail.flush();
   fail.requests[0].resolve({ res: { ok: false, status: 400 }, data: null });
-  await flushing;                                    // reject しない
+  await flushMicrotasks();
+  assert.equal(fail.requests.length, 2, 'retried once');
+  fail.requests[1].resolve({ res: { ok: false, status: 400 }, data: null });
+  assert.equal(await flushing, false);               // reject しない
+  assert.equal(fail.requests.length, 2);
   assert.equal(fail.artSrc(), OLD_ART, 'a failed request keeps the current picture');
   const net = statsArtHarness();
   const f2 = net.flush();
   net.requests[0].reject(new TypeError('Failed to fetch'));
-  await f2;
+  await flushMicrotasks();
+  net.requests[1].resolve(okArt);
+  assert.equal(await f2, true, 'the retry succeeded');
+  assert.equal(net.artSrc(), NEW_ART);
 
   const cached = statsArtHarness();
   const f3 = cached.flush();
   cached.requests[0].resolve(okArt);
-  await f3;
-  await cached.flush();
+  assert.equal(await f3, true);
+  assert.equal(await cached.flush(), true);
   assert.equal(cached.requests.length, 1, 'a cached result needs no request');
 
   const flat = statsArtHarness({ art3d: false });
-  await flat.flush();
+  assert.equal(await flat.flush(), true);
   assert.equal(flat.requests.length, 0);
+});
+
+test('blocker_statsart_flush_retries_after_a_failed_background_request', async () => {
+  const h = statsArtHarness();
+  h.content.value = '90%';
+  h.sync();
+  const [first] = h.elapse();
+  h.requests[0].resolve({ res: { ok: false, status: 503 }, data: null });
+  await first;
+  const flushing = h.flush();
+  assert.equal(h.requests.length, 2);
+  h.requests[1].resolve(okArt);
+  assert.equal(await flushing, true);
+  assert.equal(h.artSrc(), NEW_ART);
+});
+
+test('blocker_statsart_flush_rejects_a_target_that_differs_from_the_current_input', async () => {
+  const h = statsArtHarness();
+  const target = (value) => ({ templateId: T1, design: {}, content: { value } });
+  const first = h.flush(target('20%'));
+  h.requests[0].resolve(okArt);
+  assert.equal(await first, true);
+  assert.equal(await h.flush(target('90%')), false, 'the export copy no longer matches the input');
+  assert.equal(h.requests.length, 1);
+});
+
+test('blocker_statsart_export_is_aborted_when_the_art_cannot_be_synced', async () => {
+  const app = readStatic('app.js');
+  const MESSAGE = /const STATS_ART_UNSYNCED_MESSAGE = "([^"]+)"/.exec(app)[1];
+  const targets = [];
+  const videoSource = new Function('DS', 'designStore', 'state', 'designOf', 'ensureScene', 'flushStatsArt', 'LINE_HEIGHT', 'fitSize', 'sceneKey', 'STATS_ART_UNSYNCED_MESSAGE',
+    slice(app, 'async function videoSource', 'function renderPreview()') + '; return videoSource;')(
+    DS, { settle: async () => {} }, { content: { a: 1 }, templateId: T1, scenes: new Map() }, () => ({ density: 'standard' }),
+    async () => statsScene([image()]), async (target) => { targets.push(target); return false; }, {}, () => 0, () => 'k', MESSAGE);
+  const source = await videoSource();
+  await assert.rejects(source.loadScene(source.templateId, source.design), (err) => err.userMessage === MESSAGE);
+  assert.deepEqual(targets, [{ templateId: T1, design: { density: 'standard' }, content: { a: 1 } }]);
+  assert.match(app, /toast\(err\.userMessage \|\|/, 'PDF / PNG export shows the reason');
+  assert.match(readStatic('video_export.js'), /error\.userMessage \? error\.userMessage/, 'video export shows the reason');
 });
 
 test('blocker_statsart_video_loadScene_flushes_before_snapshot', async () => {
@@ -1049,4 +1095,79 @@ test('astra_r4_run_text_must_be_string_when_present', () => {
   const rect = (extra) => ({ kind: 'rect', x: 0, y: 0, w: 10, h: 10, ...extra });
   assert.equal(DS.isValidScene(sl([rect({})])), true);
   assert.equal(DS.isValidScene(sl([rect({ text: 42 })])), false);
+});
+
+/* ---- 壊れた 3D 画像(200 で data:image/png;base64,AAAA が返る)---- */
+
+class DecodeImage {
+  get complete() { return true; }
+  get naturalWidth() { return this.src === 'partial' || !this.ok() ? 0 : 10; }
+  get naturalHeight() { return this.naturalWidth; }
+  ok() { return !String(this.src).endsWith('AAAA') && this.src !== 'bad'; }
+  decode() { return this.ok() ? Promise.resolve() : Promise.reject(new Error('EncodingError')); }
+}
+const withGlobals = async (globals, fn) => {
+  const saved = Object.fromEntries(Object.keys(globals).map((key) => [key, globalThis[key]]));
+  Object.assign(globalThis, globals);
+  try { return await fn(); } finally { Object.assign(globalThis, saved); }
+};
+const fakeDocument = { createElement: () => ({ getContext: () => ({}), toDataURL: () => 'data:image/png;base64,QQ==' }) };
+
+test('decodesAsImage rejects a PNG data URL that does not decode, and passes in Node without Image', async () => {
+  assert.equal(await DS.decodesAsImage(png('AAAA'), DecodeImage), false);
+  assert.equal(await DS.decodesAsImage(NEW_ART, DecodeImage), true);
+  assert.equal(await DS.decodesAsImage('data:image/jpeg;base64,QQ==', DecodeImage), false);
+  assert.equal(await DS.decodesAsImage(5, DecodeImage), false);
+  assert.equal(typeof globalThis.Image, 'undefined');
+  assert.equal(await DS.decodesAsImage(png('AAAA')), true, 'Node: cannot check, the export renderer rejects instead');
+  assert.equal(await DS.decodesAsImage(png('AAAA'), null), true);
+});
+
+test('stats-art response that does not decode is not cached as synced', async () => {
+  const body = slice(readStatic('app.js'), 'async function requestStatsArt', '/* 届いた画像を今の画面へ');
+  const run = async (src) => {
+    const cache = new Map();
+    let shown = 0;
+    const requestStatsArt = new Function('DS', 'statsArtTracker', 'statsArtCache', 'postJson', 'state', 'showStatsArt', 'STATS_ART_CACHE_MAX',
+      'let statsArtAbort = null, statsArtPending = "k";' + body + '; return requestStatsArt;')(
+      DS, DS.createStatsArtTracker(), cache, async () => ({ res: { ok: true, status: 200 }, data: { src } }), { templateId: 'T' },
+      () => { shown++; }, 8);
+    const warn = console.warn;
+    console.warn = () => {};
+    try { await withGlobals({ Image: DecodeImage, AbortController }, () => requestStatsArt('k', 'T', {})); } finally { console.warn = warn; }
+    return { cache, shown };
+  };
+  const broken = await run(png('AAAA'));
+  assert.equal(broken.cache.size, 0);
+  assert.equal(broken.shown, 0);
+  const good = await run(NEW_ART);
+  assert.deepEqual([...good.cache], [['k', NEW_ART]]);
+  assert.equal(good.shown, 1);
+});
+
+test('canvas renderer with requireImages throws instead of dropping an undecodable image', async () => {
+  await withGlobals({ Image: DecodeImage, document: fakeDocument }, async () => {
+    const { createCanvasRenderer, IMAGE_DECODE_MESSAGE } = await importStatic('canvas_renderer.js');
+    for (const src of [png('AAAA'), 'bad', 'partial']) {
+      const scene = { width: 960, height: 540, slides: [{ elements: [image({ src: NEW_ART }), image({ src })] }] };
+      await assert.rejects(createCanvasRenderer(scene, {}, { requireImages: true }), (err) => err.userMessage === IMAGE_DECODE_MESSAGE, src);
+      await createCanvasRenderer(scene, {});   // 動画(既定)は従来どおり止めない
+    }
+    const ok = { width: 960, height: 540, slides: [{ elements: [image({ src: NEW_ART })] }] };
+    assert.equal(typeof await createCanvasRenderer(ok, {}, { requireImages: true }), 'function');
+  });
+});
+
+test('PDF / PNG export aborts with a clear message when the 3D art does not decode', async () => {
+  const renderer = 'data:text/javascript;base64,' + Buffer.from(readStatic('canvas_renderer.js')).toString('base64');
+  const source = readStatic('slide_export.js');
+  assert.ok(source.includes('{ requireImages: true }'));
+  const patched = source.replace('"./canvas_renderer.js"', JSON.stringify(renderer));
+  assert.notEqual(patched, source);
+  const { renderSlideImages } = await import('data:text/javascript;base64,' + Buffer.from(patched).toString('base64'));
+  const { IMAGE_DECODE_MESSAGE } = await import(renderer);
+  await withGlobals({ Image: DecodeImage, document: fakeDocument }, async () => {
+    const scene = statsScene([image({ src: png('AAAA') })]);
+    await assert.rejects(renderSlideImages(scene, {}), (err) => err.userMessage === IMAGE_DECODE_MESSAGE);
+  });
 });

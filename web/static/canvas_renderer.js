@@ -188,7 +188,10 @@ function drawText(ctx, el, lines) {
   }
 }
 
-export async function createCanvasRenderer(scene, options) {
+export const IMAGE_DECODE_MESSAGE = "スライドの画像を読み込めなかったため、書き出しを中止しました。プレビューを更新してから、もう一度お試しください。";
+
+/* requireImages: 1 枚でもデコードできない画像があれば、描かずに捨てるのではなく例外にする(PDF / PNG 書き出し用) */
+export async function createCanvasRenderer(scene, options, { requireImages = false } = {}) {
   const textBoxes = new Map();
   const images = new Map();
   for (const slide of scene.slides) {
@@ -201,12 +204,19 @@ export async function createCanvasRenderer(scene, options) {
       if (el.kind === "text") textBoxes.set(el, textRuns(el, options.textFor, options.fontFor));
     }
   }
-  // 壊れた画像が 1 枚あっても書き出し全体は止めない。デコードできなかった画像は描かない
+  // 既定(動画)では壊れた画像が 1 枚あっても書き出し全体は止めず、デコードできなかった画像は描かない。
+  // requireImages のときは、画像の欠けたスライドを保存しないよう例外にする
   const sources = Array.from(images.keys());
   const [, decoded] = await Promise.all([
     loadFonts(textBoxes),
     Promise.allSettled(Array.from(images.values(), (image) => image.decode())),
   ]);
+  const broken = sources.filter((src, i) => decoded[i].status === "rejected" || !(images.get(src).naturalWidth > 0));
+  if (requireImages && broken.length) {
+    const error = new Error("image decode failed: " + broken.length + " image(s)");
+    error.userMessage = IMAGE_DECODE_MESSAGE;
+    throw error;
+  }
   decoded.forEach((result, i) => { if (result.status === "rejected") images.delete(sources[i]); });
   const measure = document.createElement("canvas").getContext("2d");
   const layouts = new Map();
