@@ -196,6 +196,44 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="anim-play" title="いま表示しているページの動きを、プレビューで再生します。"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5l12 7-12 7z"/></svg>動きを試す</button>
                 <p id="anim-play-note" class="design-help" role="status"></p>
               </section>
+              <section class="design-sec brand-kit-section" aria-labelledby="brand-kit-h">
+                <h2 id="brand-kit-h" class="design-h">ブランドキット・ロゴ</h2>
+                <p class="design-help">ロゴと配色・差し色・書体・密度をまとめて、このブラウザに保存できます。</p>
+                <div class="brand-columns">
+                  <div class="brand-block">
+                    <label for="logo-position" class="brand-label">ロゴ</label>
+                    <div class="logo-well">
+                      <img id="logo-preview" alt="設定中のロゴ" hidden>
+                      <span id="logo-empty">ロゴは未設定です</span>
+                    </div>
+                    <div class="brand-actions">
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-logo-upload" aria-describedby="logo-help">ロゴを選ぶ</button>
+                      <button type="button" class="btn btn-ghost btn-sm" id="btn-logo-clear" aria-label="ロゴを外す" disabled>外す</button>
+                      <input type="file" id="logo-file" accept="image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.svg" hidden>
+                    </div>
+                    <select id="logo-position" class="brand-control" aria-label="ロゴを表示する位置">
+                      <option value="all_corners">表紙＋全スライド</option>
+                      <option value="cover_top_right">表紙のみ</option>
+                      <option value="none">非表示</option>
+                    </select>
+                    <p id="logo-help" class="design-help">PNG・JPEG・SVG（2MiBまで）。表紙は右上、ほかのページは右下に入ります。</p>
+                  </div>
+                  <div class="brand-block">
+                    <label for="brand-kit-select" class="brand-label">保存したキット</label>
+                    <select id="brand-kit-select" class="brand-control"></select>
+                    <label for="brand-kit-name" class="brand-label">キット名</label>
+                    <input type="text" id="brand-kit-name" class="brand-control" maxlength="40" placeholder="例：自社の標準" autocomplete="off">
+                    <div class="brand-actions">
+                      <button type="button" class="btn btn-secondary btn-sm" id="btn-brand-save" aria-label="キットを保存" title="いまの設定を、この名前で保存します。同じ名前のキットは上書きします。">保存</button>
+                      <button type="button" class="btn btn-ghost btn-sm" id="btn-brand-delete" aria-label="キットを削除" title="選んでいるキットを削除します。" disabled>削除</button>
+                      <button type="button" class="btn btn-ghost btn-sm" id="btn-brand-export" aria-label="キットを書出" title="選んでいるキット(未選択ならいまの設定)を JSON ファイルにします。">書出</button>
+                      <button type="button" class="btn btn-ghost btn-sm" id="btn-brand-import" aria-label="キットを読込" title="JSON ファイルからキットを読み込んで適用します。">読込</button>
+                      <input type="file" id="brand-kit-file" accept=".json,application/json" hidden>
+                    </div>
+                  </div>
+                </div>
+                <p id="brand-status" class="brand-status" role="status"></p>
+              </section>
             </div>
             <div class="design-foot">
               <button type="button" class="btn btn-secondary btn-sm" id="design-reset" title="配色・差し色・密度・動きを、テンプレートの標準に戻します（書体は変わりません）。">デザインを標準に戻す</button>
@@ -227,6 +265,7 @@
       <li>「JSONを取り込む」で保存した内容を読み込めます（900KiBまで）。取り込む前に内容を確認し、問題があれば適用しません。</li>
       <li>「Markdown取込」に AI が作った構成案やメモを貼り付けると、各ページの入力欄に振り分けます。反映した直後は「前の内容に戻す」で戻せます。</li>
       <li>「デザイン設定」で配色・書体・密度・動きを選べます。「デザインを標準に戻す」でいつでも元に戻せます。</li>
+      <li>「ブランドキット・ロゴ」でロゴ（PNG・JPEG・SVG）を入れられます。設定は名前を付けて保存でき、JSON で別のパソコンへ移せます。</li>
       <li>「発表」で全画面のスライドショーを始められます。→ ・ Space ・ クリックで進み、← で戻り、Esc で終わります。</li>
       <li>「PPTXを書き出す」で10枚のPowerPointファイルをダウンロードします。</li>
       <li>「PDF保存」と「PNG(ZIP)」は、プレビューを画像にして保存します。PowerPoint は不要ですが、PDF の文字は画像になるため検索や編集はできません。</li>

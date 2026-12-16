@@ -5,6 +5,7 @@
 
 import bisect
 import copy
+import io
 import json
 import logging
 import math
@@ -597,8 +598,29 @@ def delete_slides(prs, slide_indices_to_keep):
         prs.slides._sldIdLst.remove(sldId)
 
 
+def _embed_brand_logo(prs, brand_logo):
+    """ロゴを図形 deco:logo として置く。寸法は web/static/brand_kit.js の computeLogoPlacement と同じ(960×540pt)。"""
+    if not brand_logo or brand_logo["position"] == "none":
+        return
+    width, height = brand_logo["width"], brand_logo["height"]
+    for index, slide in enumerate(prs.slides):
+        if index == 0:
+            max_w, max_h, right = 115, 45, 40
+        elif brand_logo["position"] == "all_corners":
+            max_w, max_h, right = 84, 30, 32
+        else:
+            continue
+        scale = min(max_w / width, max_h / height)
+        w, h = width * scale, height * scale
+        top = 28 if index == 0 else 540 - 42
+        picture = slide.shapes.add_picture(io.BytesIO(brand_logo["png_bytes"]),
+                                           Pt(960 - right - w), Pt(top), Pt(w), Pt(h))
+        picture.name = "deco:logo"
+        picture._element.nvPicPr.cNvPr.set("descr", "ブランドロゴ")
+
+
 def generate_presentation(template_path, content, output_name, style_name=None, color_name=None,
-                          randomize=False, seed=None, design=None):
+                          randomize=False, seed=None, design=None, brand_logo=None):
     """
     content = {
         "title": "メインタイトル",
@@ -620,6 +642,7 @@ def generate_presentation(template_path, content, output_name, style_name=None, 
     color_name: 配色パターン名（省略時、従来SEOは固定の先頭配色）
     randomize / seed: True または seed 指定時のみ、従来SEOの未指定スタイル・配色を乱択（seed で再現可能）
     design: 色・密度・動きの指定(省略時は content["design"])。従来SEOテンプレは既定値のみ
+    brand_logo: {"png_bytes", "width", "height", "position"}(省略時はロゴを置かない)
     """
     global _active_font_style, _active_color_palette
     import animation
@@ -666,6 +689,7 @@ def generate_presentation(template_path, content, output_name, style_name=None, 
         # animation キーが無い(未指定)なら切替・登場効果に触らず、テンプレ・既存の指定を保つ
         if isinstance(raw_design, dict) and "animation" in raw_design:
             animation.apply_animation(prs, settings["animation"])
+        _embed_brand_logo(prs, brand_logo)
         output_path = os.path.join(OUTPUT_DIR, output_name)
         prs.save(output_path)
         print(f"生成完了: {output_path}")
@@ -848,6 +872,7 @@ def generate_presentation(template_path, content, output_name, style_name=None, 
     # 使用するスライドだけ残す
     keep = [0, 1, 2, 4, 6, 7, 9, 12, 14, 16]
     delete_slides(prs, keep)
+    _embed_brand_logo(prs, brand_logo)
 
     output_path = os.path.join(OUTPUT_DIR, output_name)
     prs.save(output_path)

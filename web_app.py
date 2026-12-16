@@ -19,7 +19,7 @@ import zipfile
 import zlib
 
 from flask import Flask, Response, jsonify, request, send_file, send_from_directory
-from PIL import Image
+from PIL import Image, ImageOps
 from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 import animation
@@ -46,6 +46,12 @@ MAX_EXPORT_SLIDE_BYTES = 4 * 1024 * 1024
 MAX_EXPORT_TOTAL_BYTES = 20 * 1024 * 1024
 MAX_EXPORT_SIZE = (2560, 1440)
 PNG_DATA_PREFIX = "data:image/png;base64,"
+# /api/generate の brand_logo(data URL の接頭辞 → Pillow が返してよい形式。MPO は複数枚を持つ JPEG)
+LOGO_FORMATS = {PNG_DATA_PREFIX: ("PNG",), "data:image/jpeg;base64,": ("JPEG", "MPO")}
+LOGO_POSITIONS = ("all_corners", "cover_top_right", "none")
+MAX_LOGO_BYTES = 1024 * 1024
+MAX_LOGO_SOURCE_SIZE = (4096, 4096)
+MAX_LOGO_SIZE = (512, 256)
 # 入力上限(1MiB のボディ上限より手前で、フィールド単位の日本語メッセージを返すための値)
 MAX_FIELD_CHARS = 2000      # 1 フィールドの文字数
 MAX_TOTAL_CHARS = 30000     # 全フィールドの合計文字数
@@ -903,6 +909,10 @@ def api_generate():
         details = getattr(e, "details", [{"message": str(e)}])
         return jsonify({"error": "入力内容に問題があります。内容を確認してください。",
                         "details": details}), 400
+    try:
+        brand_logo = _decode_brand_logo(data.get("brand_logo"))
+    except ValueError as e:
+        return jsonify({"error": str(e), "details": [{"path": "brand_logo", "message": str(e)}]}), 400
     style_name = content.get("style") or None
     color_name = content.get("color") or None
     if style_name == "":
@@ -921,7 +931,8 @@ def api_generate():
         with _GEN_LOCK:
             with tempfile.TemporaryDirectory() as tmp:
                 out_path = os.path.abspath(os.path.join(tmp, "result.pptx"))
-                generate_presentation(src, payload, out_path, style_name, color_name)
+                generate_presentation(src, payload, out_path, style_name, color_name,
+                                      brand_logo=brand_logo)
                 with open(out_path, "rb") as f:
                     blob = f.read()
     except (ValueError, FileNotFoundError) as e:
@@ -942,7 +953,7 @@ _PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
 _ADAM7_PASSES = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
 
 
-def _png_is_complete(raw):
+def _png_is_complete(raw, max_size=MAX_EXPORT_SIZE):
     """先頭だけが長さ 13 の IHDR で、IEND(長さ 0)で終わり、全チャンクの長さと CRC が揃っているか。
 
     Pillow は画素が揃っていれば IEND や CRC が欠けた PNG も読めてしまうので、load() とは別に確かめる。
@@ -972,7 +983,7 @@ def _png_is_complete(raw):
         if first:
             width, height, depth, color, compression, filter_method, interlace = struct.unpack(
                 ">IIBBBBB", view[pos + 8:pos + 21])
-            if not (1 <= width <= MAX_EXPORT_SIZE[0] and 1 <= height <= MAX_EXPORT_SIZE[1]):
+            if not (1 <= width <= max_size[0] and 1 <= height <= max_size[1]):
                 return False
             if compression != 0 or filter_method != 0 or interlace not in (0, 1):
                 return False
@@ -1058,6 +1069,66 @@ def _decode_export_slides(slides):
             raise ValueError(broken) from None
         decoded.append((raw, image))
     return decoded
+
+
+def _decode_brand_logo(raw_logo):
+    """brand_logo を検証して、512×256 以内の付加情報の無い PNG にする。ロゴを置かない指定なら None、不正なら ValueError。"""
+    if raw_logo is None:
+        return None
+    if not isinstance(raw_logo, dict):
+        raise ValueError("ロゴの指定が正しくありません。")
+    position = raw_logo.get("position")
+    if not isinstance(position, str) or position not in LOGO_POSITIONS:
+        raise ValueError("ロゴの位置は all_corners / cover_top_right / none のいずれかを指定してください。")
+    data_url = raw_logo.get("data_url")
+    if position == "none" or data_url is None or data_url == "":
+        return None
+    prefix = next((p for p in LOGO_FORMATS if isinstance(data_url, str) and data_url.startswith(p)), None)
+    if prefix is None:
+        raise ValueError("ロゴは PNG か JPEG の data URL で送信してください。")
+    payload = data_url[len(prefix):]
+    too_large = "ロゴ画像が大きすぎます（%dMiBまで）。" % (MAX_LOGO_BYTES // (1024 * 1024))
+    if len(payload) > MAX_LOGO_BYTES * 4 // 3 + 4:
+        raise ValueError(too_large)
+    try:
+        raw = base64.b64decode(payload, validate=True)
+    except ValueError:
+        raise ValueError("ロゴの base64 が正しくありません。") from None
+    if len(raw) > MAX_LOGO_BYTES:
+        raise ValueError(too_large)
+    broken = "ロゴは読み込める画像ではありません。"
+    # struct.error: 壊れた EXIF(b"II*\x00" など)を exif_transpose が読む時に出る
+    # TypeError: PNG の xmp テキストが XML でない時に exif_transpose が出す
+    unreadable = (OSError, SyntaxError, TypeError, ValueError, struct.error, Image.DecompressionBombError)
+    try:
+        image = Image.open(io.BytesIO(raw))
+    except unreadable:
+        raise ValueError(broken) from None
+    if image.format not in LOGO_FORMATS[prefix]:
+        raise ValueError(broken)
+    # 画素を展開する前にヘッダの寸法で弾く
+    if image.width > MAX_LOGO_SOURCE_SIZE[0] or image.height > MAX_LOGO_SOURCE_SIZE[1]:
+        raise ValueError("ロゴ画像の寸法が大きすぎます（%d×%dまで）。" % MAX_LOGO_SOURCE_SIZE)
+    if prefix == PNG_DATA_PREFIX and not _png_is_complete(raw, MAX_LOGO_SOURCE_SIZE):
+        raise ValueError(broken)
+    try:
+        image.load()
+        # EXIF を捨てる前に、向きの指定は画素へ反映する
+        rgb = ImageOps.exif_transpose(image)
+        if rgb.mode == "CMYK":
+            rgb = rgb.convert("RGB")
+        rgba = rgb.convert("RGBA")
+    except unreadable:
+        raise ValueError(broken) from None
+    scale = min(1.0, MAX_LOGO_SIZE[0] / rgba.width, MAX_LOGO_SIZE[1] / rgba.height)
+    if scale < 1.0:
+        size = (max(1, round(rgba.width * scale)), max(1, round(rgba.height * scale)))
+        rgba = rgba.resize(size, Image.Resampling.LANCZOS)
+    # 画素だけから作り直す(EXIF・ICC・テキストなどの付加情報を持ち越さない)
+    clean = Image.frombytes("RGBA", rgba.size, rgba.tobytes())
+    buf = io.BytesIO()
+    clean.save(buf, format="PNG")
+    return {"png_bytes": buf.getvalue(), "width": clean.width, "height": clean.height, "position": position}
 
 
 def _build_png_zip(slides):

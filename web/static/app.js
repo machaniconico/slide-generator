@@ -5,6 +5,9 @@ import { createPresenter, createStageTilt } from "./present.js";
 import { createVideoExporter } from "./video_export.js";
 import { parseMarkdownToContent, SAMPLE_MARKDOWN } from "./markdown_import.js";
 import { renderSlideImages, downloadName, TOO_LARGE_MESSAGE } from "./slide_export.js";
+import { applyBrandLogoToScene, deleteBrandKit, exportBrandKitJson, loadBrandKits, MAX_KIT_FILE_BYTES,
+  normalizeBrandKit, normalizeLogoState, rasterizeLogoFile, saveBrandKit, STORAGE_KEY as BRAND_STORAGE_KEY,
+  validateBrandKitImport } from "./brand_kit.js";
 // design_state.js も通常の <script>(index.html)がグローバル DesignState に置く(node --test から require するため)
 const DS = globalThis.DesignState;
 
@@ -22,6 +25,7 @@ const state = {
   scenes: new Map(), lastScene: new Map(),
   saveOk: true,
   starters: [], purposeId: null, undoSnapshot: null,
+  logo: { dataUrl: "", position: "all_corners" },   // ブランドロゴ。content には入れず、下書きに別の項目で持つ
 };
 
 function toast(msg, isError) {
@@ -362,8 +366,14 @@ function persistDraft() {
     v: 2, savedAt: Date.now(), legacySeen: currentLegacySeen(), templateId: state.templateId, content: state.content, activeSlide: state.activeSlide,
   };
   if (state.purposeId) draft.purposeId = state.purposeId;
+  if (state.logo.dataUrl) draft.brandLogo = state.logo;
   let ok = false;
   try { ok = writeDraft(JSON.stringify(draft)); } catch (e) { ok = false; }
+  if (!ok && draft.brandLogo) {       // 容量不足でも、文章の下書きはロゴを外して残す
+    delete draft.brandLogo;
+    try { ok = writeDraft(JSON.stringify(draft)); } catch (e) { ok = false; }
+    if (ok) toast("容量が不足しているため、ロゴは下書きに保存できませんでした。再読み込み後はもう一度選んでください。", true);
+  }
   state.saveOk = ok;
   if (ok) {
     draftDirty = false;
@@ -420,6 +430,7 @@ function applyDraft(entry) {
   }
   state.templateId = knownTemplate ? draft.templateId : null;
   state.content = content;
+  state.logo = normalizeLogoState(draft.brandLogo);
   designStore.dispatch({ type: "load", templateId: state.templateId, design: designOf(content) });
   state.activeSlide = Number.isInteger(draft.activeSlide) ? Math.min(Math.max(draft.activeSlide, 0), 9) : 0;
   state.purposeId = typeof draft.purposeId === "string" && draft.purposeId ? draft.purposeId : null;
@@ -852,7 +863,7 @@ function renderRail() {
   const keepTop = rail.scrollTop, keepLeft = rail.scrollLeft;   // 作り直しで一覧の位置が先頭に戻らないようにする
   rail.textContent = "";
   syncStatsArt();
-  const scene = currentScene();
+  const scene = withLogo(currentScene());
   for (let i = 0; i < 10; i++) {
     const b = document.createElement("button");
     b.type = "button";
@@ -900,7 +911,7 @@ function renderRail() {
 /* 入力中はボタンを作り直さず、サムネイルの中身だけを描き直す */
 function updateRailThumbs() {
   syncStatsArt();
-  const scene = currentScene();
+  const scene = withLogo(currentScene());
   document.querySelectorAll("#page-rail .rail-thumb svg").forEach((svg, i) => drawThumb(svg, scene, i));
 }
 
@@ -1195,6 +1206,209 @@ function ensureStyleFonts() {
   });
 }
 
+/* ---------- brand kit / logo ---------- */
+const activeLogo = () => (state.logo.dataUrl && state.logo.position !== "none" ? { ...state.logo } : null);
+/* 描画の直前にロゴを重ねる。キャッシュしている scene には書き込まない */
+const withLogo = (scene) => applyBrandLogoToScene(scene, activeLogo());
+/* PDF / PNG / 動画の書き出し元。KPI 画像を反映した scene の写しに、開始時点のロゴを重ねる */
+async function exportSource() {
+  const source = await videoSource();
+  if (!source) return null;
+  const logo = activeLogo(), load = source.loadScene;
+  return { ...source, loadScene: async (id, d) => applyBrandLogoToScene(await load(id, d), logo) };
+}
+const brandStorage = () => { try { return localStorage; } catch (e) { return null; } };
+let logoLoadSeq = 0;       // ロゴを差し替える操作の通し番号。古い読み込みの結果は捨てる
+let logoLoading = false;   // ロゴの読み込み中。画面はまだ前のロゴなので、キットは保存しない
+
+function setLogoLoading(loading) {
+  logoLoading = loading;
+  $("#btn-brand-save").disabled = loading;
+}
+/* 新しい操作を始める(読み込み中のロゴは取りやめる)。戻り値はその操作の番号 */
+function nextLogoLoad() {
+  setLogoLoading(false);
+  return ++logoLoadSeq;
+}
+
+function brandStatus(message, isError) {
+  const el = $("#brand-status");
+  el.textContent = message;
+  el.classList.toggle("is-error", Boolean(isError));
+}
+
+function renderBrandKits(selectedId) {
+  const select = $("#brand-kit-select");
+  const kits = loadBrandKits(brandStorage());
+  const wanted = selectedId === undefined ? select.value : selectedId;
+  select.textContent = "";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = kits.length ? "選ぶと適用します" : "保存したキットはありません";
+  select.appendChild(none);
+  for (const kit of kits) {
+    const option = document.createElement("option");
+    option.value = kit.id;
+    option.textContent = kit.name;
+    select.appendChild(option);
+  }
+  select.value = kits.some((kit) => kit.id === wanted) ? wanted : "";
+  $("#btn-brand-delete").disabled = !select.value;
+}
+
+const selectedBrandKit = () => loadBrandKits(brandStorage()).find((kit) => kit.id === $("#brand-kit-select").value) || null;
+
+function currentBrandKit() {
+  const d = currentDesign();
+  return normalizeBrandKit({
+    name: $("#brand-kit-name").value, variant: d.variant, accent: d.accent, density: d.density,
+    style: (state.content && state.content.style) || "",
+    logoDataUrl: state.logo.dataUrl, logoPosition: state.logo.position,
+  });
+}
+
+function syncBrandPanel() {
+  const { dataUrl, position } = state.logo;
+  const preview = $("#logo-preview");
+  if (!dataUrl) preview.removeAttribute("src");
+  else if (preview.getAttribute("src") !== dataUrl) preview.src = dataUrl;
+  preview.hidden = !dataUrl;
+  $("#logo-empty").hidden = Boolean(dataUrl);
+  $("#logo-position").value = position;
+  $("#btn-logo-clear").disabled = !dataUrl;
+}
+
+/* ロゴか位置が変わった時: 画面と下書きを合わせる */
+function setLogo(next) {
+  state.logo = next;
+  syncDesignPanel();
+  updateRailThumbs();
+  renderPreview();
+  markDirty();
+}
+
+function applyBrandKit(kit) {
+  if (!state.content || !state.templateId) return;
+  nextLogoLoad();           // 読み込み中のロゴで上書きしない
+  $("#brand-kit-name").value = kit.name;
+  if (kit.style && state.styles.includes(kit.style)) state.content.style = kit.style;
+  else delete state.content.style;
+  syncStyleSelects();
+  expireUndo();
+  setLogo({ dataUrl: kit.logoDataUrl, position: kit.logoPosition });
+  changeDesign({ variant: kit.variant, accent: kit.accent, density: kit.density });
+  brandStatus("「" + kit.name + "」を適用しました。");
+}
+
+function bindBrandPanel() {
+  let logoPositionEdits = 0;   // #logo-position を利用者が変えた回数。読み込み中の変更を見分ける
+  renderBrandKits("");
+  window.addEventListener("storage", (e) => { if (e.key === BRAND_STORAGE_KEY || e.key === null) renderBrandKits(); });
+  $("#brand-kit-select").addEventListener("change", () => {
+    const kit = selectedBrandKit();
+    $("#btn-brand-delete").disabled = !kit;
+    if (kit) applyBrandKit(kit);
+  });
+  $("#btn-brand-save").addEventListener("click", async () => {
+    if (!state.content) return;
+    await settleDesign();
+    if (logoLoading) { brandStatus("ロゴの読み込みが終わってから保存してください。", true); return; }
+    const result = saveBrandKit(brandStorage(), currentBrandKit());
+    if (!result.ok) {
+      brandStatus(result.error, true);
+      if (!$("#brand-kit-name").value.trim()) $("#brand-kit-name").focus();
+      return;
+    }
+    $("#brand-kit-name").value = result.kit.name;
+    renderBrandKits(result.kit.id);
+    brandStatus("「" + result.kit.name + "」を保存しました。");
+  });
+  $("#btn-brand-delete").addEventListener("click", () => {
+    const kit = selectedBrandKit();
+    if (!kit || !window.confirm("ブランドキット「" + kit.name + "」を削除します。元に戻せません。よろしいですか？")) return;
+    const result = deleteBrandKit(brandStorage(), kit.id);
+    renderBrandKits("");
+    brandStatus(result.ok ? "「" + kit.name + "」を削除しました。画面の設定はそのままです。" : result.error, !result.ok);
+  });
+  $("#btn-brand-export").addEventListener("click", async () => {
+    if (!state.content) return;
+    await settleDesign();
+    let kit = selectedBrandKit();
+    if (!kit) {
+      // 画面の設定を書き出す時は、読み込み中のロゴではなく前のロゴが入ってしまう
+      if (logoLoading) { brandStatus("ロゴの読み込みが終わってから書き出してください。", true); return; }
+      kit = currentBrandKit();
+      kit.name = kit.name || "ブランドキット";
+    }
+    const filename = "brand-kit-" + kit.name.replace(/[\p{Cc}<>:"/\\|?*]/gu, "_") + ".json";
+    downloadBlob(new Blob([exportBrandKitJson(kit)], { type: "application/json" }), filename);
+    brandStatus("「" + kit.name + "」を書き出しました。");
+  });
+  // 属性セレクタを付けるのは、ID の末尾の「import + 引用符」を make_dist.py が import 文の参照と読むため
+  $("#btn-brand-import[type=button]").addEventListener("click", () => $("#brand-kit-file").click());
+  $("#brand-kit-file").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_KIT_FILE_BYTES) { brandStatus("ファイルが大きすぎます（1MiBまで）。", true); return; }
+    // 待つ前に番号を取る。待つ間に始まったロゴの操作(読み込み・外す・別のキット)があれば、そちらを優先する
+    const request = nextLogoLoad(), draftKey = ownDraftKey;
+    const stale = () => request !== logoLoadSeq || draftKey !== ownDraftKey;
+    let parsed;
+    try { parsed = validateBrandKitImport(await file.text()); }
+    catch (err) { if (!stale()) brandStatus("ファイルを読み込めませんでした。", true); return; }
+    if (stale()) return;
+    if (!parsed.ok) { brandStatus(parsed.error, true); return; }
+    // 構造が正しくても画素を展開できない PNG があるので、保存の前にブラウザでも読み込んで確かめる
+    const decodes = !parsed.kit.logoDataUrl || (await DS.decodesAsImage(parsed.kit.logoDataUrl));
+    if (stale()) return;
+    if (!decodes) {
+      brandStatus("ロゴの画像を読み込めないため、キットを読み込みませんでした。ファイルが壊れていないか確認してください。", true);
+      return;
+    }
+    const exists = loadBrandKits(brandStorage()).some((kit) => kit.name === parsed.kit.name);
+    if (exists && !window.confirm("同じ名前のキット「" + parsed.kit.name + "」があります。上書きしますか？")) return;
+    const result = saveBrandKit(brandStorage(), parsed.kit);
+    if (!result.ok) { brandStatus(result.error, true); return; }
+    renderBrandKits(result.kit.id);
+    applyBrandKit(result.kit);
+    brandStatus("「" + result.kit.name + "」を読み込んで適用しました。");
+  });
+  $("#btn-logo-upload").addEventListener("click", () => $("#logo-file").click());
+  $("#logo-file").addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file || !state.content) return;
+    const request = nextLogoLoad(), draftKey = ownDraftKey, positionEdits = logoPositionEdits;
+    setLogoLoading(true);
+    brandStatus("ロゴを読み込んでいます…");
+    try {
+      const { dataUrl } = await rasterizeLogoFile(file);
+      if (request !== logoLoadSeq || draftKey !== ownDraftKey) return;
+      // 非表示のままだと追加したロゴが見えないので表示に戻す。読み込み中に利用者が選んだ位置はそのまま使う
+      const promote = state.logo.position === "none" && positionEdits === logoPositionEdits;
+      const position = promote ? "all_corners" : state.logo.position;
+      setLogo({ dataUrl, position });
+      brandStatus("ロゴを設定しました。");
+    } catch (err) {
+      console.warn("ロゴを読み込めませんでした", err);
+      if (request === logoLoadSeq) brandStatus(err.userMessage || "ロゴを読み込めませんでした。別のファイルをお試しください。", true);
+    } finally {
+      if (request === logoLoadSeq) setLogoLoading(false);
+    }
+  });
+  $("#logo-position").addEventListener("change", (e) => {
+    logoPositionEdits++;
+    setLogo({ ...state.logo, position: e.target.value });
+  });
+  $("#btn-logo-clear").addEventListener("click", () => {
+    nextLogoLoad();
+    setLogo({ ...state.logo, dataUrl: "" });
+    brandStatus("ロゴを外しました。");
+    $("#btn-logo-upload").focus();
+  });
+}
+
 /* ---------- design panel ---------- */
 const normHex = (c) => (typeof c === "string" && /^#?[0-9a-f]{6}$/i.test(c) ? (c[0] === "#" ? c : "#" + c).toUpperCase() : null);
 let variantsFor = null;   // ボタンを作ったテンプレート
@@ -1282,6 +1496,7 @@ function setRadios(selector, attr, value) {
 function syncDesignPanel() {
   if (!$("#design-panel") || !state.content) return;
   const d = currentDesign();
+  syncBrandPanel();
   renderVariantButtons();
   setRadios("[data-design-variant]", "designVariant", d.variant);
   setRadios("[data-design-density]", "designDensity", d.density);
@@ -1315,6 +1530,7 @@ function syncDesignPanel() {
   if (d.accent) parts.push("差し色 " + d.accent);
   if (d.density !== "standard") parts.push(DENSITY_LABEL[d.density]);
   if (d.animation !== "none") parts.push("動き：" + ANIM_LABEL[d.animation]);
+  if (activeLogo()) parts.push("ロゴあり");
   $("#design-summary-state").textContent = parts.length ? "・ " + parts.join(" ・ ") : "・ 標準";
 }
 
@@ -1539,7 +1755,7 @@ function drawSlide(svg, scene, slideIndex) {
   while (svg.firstChild) svg.firstChild.remove();
   const lh = LINE_HEIGHT[currentDesign().density] || 1.25;
   svg.setAttribute("viewBox", "0 0 " + scene.width + " " + scene.height);
-  const slide = scene.slides[slideIndex];
+  const slide = withLogo(scene).slides[slideIndex];
   const bg = document.createElementNS(SVGNS, "rect");
   bg.setAttribute("x", "0"); bg.setAttribute("y", "0");
   bg.setAttribute("width", String(scene.width)); bg.setAttribute("height", String(scene.height));
@@ -2364,7 +2580,7 @@ async function exportSlides(format) {
   status.textContent = spec.busy;
   try {
     await settleDesign();
-    const source = await videoSource();
+    const source = await exportSource();
     if (!source) return;
     const scene = await source.loadScene(source.templateId, source.design);
     const { slides, width } = await renderSlideImages(scene, source);
@@ -2496,6 +2712,7 @@ async function init() {
     markDirty();
   });
   bindDesignPanel();
+  bindBrandPanel();
   bindMarkdownImport();
   for (const [format, spec] of Object.entries(SLIDE_EXPORTS)) $(spec.button).addEventListener("click", () => exportSlides(format));
   const stage = $("#present-stage");
@@ -2522,7 +2739,7 @@ async function init() {
     } finally { presentStarting = false; }
   });
   $("#video-export").addEventListener("click", createVideoExporter({
-    dialog: $("#video-dialog"), getSource: videoSource, download: downloadBlob,
+    dialog: $("#video-dialog"), getSource: exportSource, download: downloadBlob,
   }));
   $("#export-json").addEventListener("click", async () => {
     if (!state.content) return;
@@ -2594,10 +2811,13 @@ async function init() {
       await settleDesign();
       const templateId = state.templateId;
       if (!state.content || !templateId) return;
+      const request = { template_id: templateId, content: state.content };
+      const logo = activeLogo();
+      if (logo) request.brand_logo = { data_url: logo.dataUrl, position: logo.position };
       const res = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ template_id: templateId, content: state.content }),
+        body: JSON.stringify(request),
       });
       if (!res.ok) {
         let d = null;
