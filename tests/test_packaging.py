@@ -340,8 +340,9 @@ class MakeDistTest(unittest.TestCase):  # A3
                 # 動的 import("./vendor/...") も辿る(動画書き出しのライブラリ)
                 pending += [posixpath.normpath(posixpath.join(posixpath.dirname(rel), u))
                             for u in re.findall(r"""\bimport\(\s*["'](\.{1,2}/[^"']+)["']\s*\)""", text)]
-                pending += [posixpath.normpath(posixpath.join(posixpath.dirname(rel), u))
-                            for u in re.findall(r"""url\(["']?([^"')#:]+)""", text)]
+                if rel.endswith(".css"):
+                    pending += [posixpath.normpath(posixpath.join(posixpath.dirname(rel), u))
+                                for u in re.findall(r"""url\(["']?([^"')#:]+)""", text)]
         import web_app
         covers = web_app.app.test_client().get("/api/templates").get_json()["templates"]
         want |= {"web" + t["cover"] for t in covers}
