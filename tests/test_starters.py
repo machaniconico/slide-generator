@@ -15,7 +15,7 @@ from web_app import app, validate_payload
 ROOT = Path(__file__).resolve().parents[1]
 STARTERS_PATH = ROOT / "web" / "static" / "starters.json"
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-PURPOSE_IDS = {"proposal", "report", "training"}
+PURPOSE_IDS = {"proposal", "report", "training", "pitch", "product", "tech_design", "brand_story"}
 
 
 def _shape_tree(shapes):
@@ -59,9 +59,9 @@ class StarterTests(unittest.TestCase):
             raise AssertionError("template catalog request failed: %s" % catalog.status_code)
         cls.template_ids = {item["id"] for item in catalog.get_json()["templates"]}
 
-    def test_three_purposes_are_unique_and_validate_without_warnings(self):
+    def test_seven_purposes_are_unique_and_validate_without_warnings(self):
         self.assertEqual({item["id"] for item in self.starters}, PURPOSE_IDS)
-        self.assertEqual(len(self.starters), 3)
+        self.assertEqual(len(self.starters), 7)
         for starter in self.starters:
             with self.subTest(purpose=starter.get("id")):
                 self.assertIn(starter["templateId"], self.template_ids)

@@ -43,10 +43,13 @@ SLIDE_W = (CANVAS_W - 2 * MARGIN - GAP) // 2  # 760
 SLIDE_H = SLIDE_W * 9 // 16                    # 427
 TOP = 58
 PITCH = 478
-NUMBER_WORDS = {10: "TEN", 15: "FIFTEEN", 20: "TWENTY"}
+NUMBER_WORDS = {10: "TEN", 15: "FIFTEEN", 20: "TWENTY", 25: "TWENTY-FIVE"}
 
 
 def _font(size, bold=False):
+    bundled = os.path.join(ROOT, "fonts", "NotoSansJP-" + ("Bold" if bold else "Regular") + ".ttf")
+    if os.path.isfile(bundled):
+        return ImageFont.truetype(bundled, size)
     for name in ("Yu Gothic:bold" if bold else "Yu Gothic", "DejaVu Sans:bold" if bold else "DejaVu Sans"):
         try:
             path = subprocess.run(["fc-match", "-f", "%{file}", name], capture_output=True,
@@ -158,7 +161,7 @@ def _scene_pages(tid):
         yield page.resize((864,486), Image.Resampling.LANCZOS)
 
 
-def _premium_previews(catalog):
+def _premium_previews(catalog, targets):
     sys.path.insert(0, ROOT)
     from build_templates import THEMES
 
@@ -168,7 +171,7 @@ def _premium_previews(catalog):
     for entry in catalog:
         tid = entry["id"]
         path = os.path.join(WEB_PREVIEWS, tid + ".png")
-        if tid in premium:
+        if tid in premium and tid in targets:
             items = []
             for i, page in enumerate(_scene_pages(tid)):
                 if i == 0:
@@ -199,7 +202,7 @@ def main():
 
     os.makedirs(PREVIEWS, exist_ok=True)
     if args.premium:
-        return _premium_previews(catalog)
+        return _premium_previews(catalog, [] if args.catalog_only else targets)
     with tempfile.TemporaryDirectory() as work:
         # 表紙一覧は全件の 1 枚目が要るので、catalog.png を作る時は全件変換する
         files = {e["id"]: os.path.join(TEMPLATES, e["file"]) for e in catalog}

@@ -78,6 +78,9 @@ class TemplateTests(unittest.TestCase):
     def test_catalog_matches_builder_themes(self):
         from build_templates import THEMES, THEME_EN
         self.assertEqual(IDS, tuple(t["id"] for t in THEMES))
+        self.assertTrue({"21_swiss_bauhaus_3d", "22_obsidian_fintech_3d",
+                         "23_terracotta_monolith_3d", "24_botanical_crystal_3d",
+                         "25_cyber_lattice_3d"}.issubset(IDS))
         self.assertEqual(set(IDS), set(THEME_EN))
         self.assertEqual(len(IDS), len(set(IDS)))
         self.assertEqual(len(IDS), len(THEMES))

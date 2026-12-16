@@ -296,7 +296,7 @@ class ArtworkTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(first).digest(), hashlib.sha256(second).digest())
 
     def test_all_artwork_and_scene_layers(self):
-        self.assertEqual(len(PREMIUM), 5)
+        self.assertEqual(len(PREMIUM), 10)
         for theme in PREMIUM:
             tid = theme["id"]
             prs = Presentation(TEMPLATES / (tid + ".pptx"))

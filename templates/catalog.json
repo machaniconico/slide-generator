@@ -378,5 +378,100 @@
       "timeline",
       "closing"
     ]
+  },
+  {
+    "id": "21_swiss_bauhaus_3d",
+    "name": "スイス バウハウス 3D",
+    "file": "21_swiss_bauhaus_3d.pptx",
+    "style": "Yu Gothic / 生成りと朱・群青の立体幾何造形",
+    "description": "生成りと朱・群青の立体幾何造形。デザイン提案・ブランド戦略に。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "22_obsidian_fintech_3d",
+    "name": "オブシディアン フィンテック 3D",
+    "file": "22_obsidian_fintech_3d.pptx",
+    "style": "Yu Gothic / 深黒の立体グリッドと光沢データ曲面",
+    "description": "深黒の立体グリッドと光沢データ曲面。IR・決算説明・投資家ピッチに。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "23_terracotta_monolith_3d",
+    "name": "テラコッタ モノリス 3D",
+    "file": "23_terracotta_monolith_3d.pptx",
+    "style": "Yu Mincho / 砂岩とテラコッタの建築モノリスと斜光",
+    "description": "砂岩とテラコッタの建築モノリスと斜光。建築・不動産・高級ブランドに。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "24_botanical_crystal_3d",
+    "name": "ボタニカル クリスタル 3D",
+    "file": "24_botanical_crystal_3d.pptx",
+    "style": "Yu Gothic / 乳白と翡翠の多面クリスタルと波紋",
+    "description": "乳白と翡翠の多面クリスタルと波紋。ESG・ヘルスケア・ウェルネスに。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "25_cyber_lattice_3d",
+    "name": "サイバー ラティス 3D",
+    "file": "25_cyber_lattice_3d.pptx",
+    "style": "Yu Gothic / 濃スレートに浮かぶ高密度3D格子と発光ノード",
+    "description": "濃スレートに浮かぶ高密度3D格子と発光ノード。AI・基盤設計・技術発表に。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
   }
 ]

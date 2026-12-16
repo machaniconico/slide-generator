@@ -1,9 +1,9 @@
-"""Build 20 native Japanese PowerPoint templates (16:9, 13.333x7.5in).
+"""Build 25 native Japanese PowerPoint templates (16:9, 13.333x7.5in).
 
 Usage:
   python build_templates.py [--output-dir DIR]
 
-Writes 20 PPTX files + templates/catalog.json. Only overwrites its own
+Writes 25 PPTX files + templates/catalog.json. Only overwrites its own
 outputs; legacy decks are never touched.
 """
 
@@ -222,6 +222,36 @@ THEMES = [
          muted=(214, 203, 184), accent=(243, 198, 109), accent2=(176, 114, 54),
          card=(36, 34, 34), on_accent=(0, 0, 0), art3d=True,
          font_h=YM, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="21_swiss_bauhaus_3d", name="スイス バウハウス 3D",
+         desc="生成りと朱・群青の立体幾何造形。デザイン提案・ブランド戦略に。",
+         bg=(249, 244, 232), surface=(234, 227, 215), ink=(25, 27, 37),
+         muted=(69, 66, 73), accent=(181, 34, 39), accent2=(25, 69, 188),
+         card=(255, 251, 241), on_accent=(255, 255, 255), art3d=True,
+         font_h=YG, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="22_obsidian_fintech_3d", name="オブシディアン フィンテック 3D",
+         desc="深黒の立体グリッドと光沢データ曲面。IR・決算説明・投資家ピッチに。",
+         bg=(6, 12, 16), surface=(23, 39, 41), ink=(247, 248, 238),
+         muted=(198, 217, 213), accent=(50, 228, 170), accent2=(237, 199, 132),
+         card=(16, 30, 34), on_accent=(0, 0, 0), art3d=True,
+         font_h=YG, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="23_terracotta_monolith_3d", name="テラコッタ モノリス 3D",
+         desc="砂岩とテラコッタの建築モノリスと斜光。建築・不動産・高級ブランドに。",
+         bg=(247, 235, 217), surface=(233, 216, 195), ink=(48, 28, 22),
+         muted=(85, 55, 44), accent=(152, 62, 37), accent2=(180, 129, 70),
+         card=(252, 243, 229), on_accent=(255, 255, 255), art3d=True,
+         font_h=YM, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="24_botanical_crystal_3d", name="ボタニカル クリスタル 3D",
+         desc="乳白と翡翠の多面クリスタルと波紋。ESG・ヘルスケア・ウェルネスに。",
+         bg=(245, 250, 244), surface=(217, 237, 227), ink=(12, 52, 42),
+         muted=(48, 83, 71), accent=(0, 96, 71), accent2=(56, 182, 157),
+         card=(232, 246, 239), on_accent=(255, 255, 255), art3d=True,
+         font_h=YG, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="25_cyber_lattice_3d", name="サイバー ラティス 3D",
+         desc="濃スレートに浮かぶ高密度3D格子と発光ノード。AI・基盤設計・技術発表に。",
+         bg=(16, 25, 39), surface=(35, 55, 74), ink=(239, 250, 255),
+         muted=(195, 223, 239), accent=(255, 164, 58), accent2=(125, 232, 255),
+         card=(24, 43, 61), on_accent=(0, 0, 0), art3d=True,
+         font_h=YG, cover=3, cards="grid", stats="row", timeline="row", divider=0),
 ]
 
 SLIDE_KINDS = ["cover", "agenda", "section", "overview", "section",
@@ -888,6 +918,11 @@ THEME_EN = {
     "18_aurora_glass": "AURORA GLASS",
     "19_architect_blueprint": "ARCHITECT BLUEPRINT",
     "20_kintsugi_depth": "KINTSUGI DEPTH",
+    "21_swiss_bauhaus_3d": "SWISS BAUHAUS 3D",
+    "22_obsidian_fintech_3d": "OBSIDIAN FINTECH 3D",
+    "23_terracotta_monolith_3d": "TERRACOTTA MONOLITH 3D",
+    "24_botanical_crystal_3d": "BOTANICAL CRYSTAL 3D",
+    "25_cyber_lattice_3d": "CYBER LATTICE 3D",
 }
 
 

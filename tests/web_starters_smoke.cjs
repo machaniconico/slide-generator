@@ -22,7 +22,7 @@ const base = process.env.SLIDE_APP_URL || 'http://127.0.0.1:8765';
   const input = field => page.locator('[data-path="' + field + '"]');
   const dialog = page.locator('#starter-dialog');
   const apply = () => dialog.getByRole('button', { name: 'この内容で始める', exact: true }).click();
-  const ready = () => page.waitForFunction(() => document.querySelectorAll('.starter-card').length === 3);
+  const ready = () => page.waitForFunction(() => document.querySelectorAll('.starter-card').length === 7);
   const saved = async () => {
     await page.waitForFunction(() => document.querySelector('#save-status').textContent === '保存済み');
     // 下書きはタブごとの v2 キー。保存日時が最新の物を読む
@@ -48,7 +48,7 @@ const base = process.env.SLIDE_APP_URL || 'http://127.0.0.1:8765';
     assert.equal(await dialog.isVisible(), false);
     assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('slide-studio-draft')).length), 0);
     assert(await page.locator('.starter-card').first().evaluate(el => el === document.activeElement));
-    mark('three starters coexist with ten designs; Escape preserves pristine state and returns focus');
+    mark('seven starters coexist with all designs; Escape preserves pristine state and returns focus');
 
     await page.locator('.starter-card').first().click();
     await dialog.locator('input').first().fill('改善提案');

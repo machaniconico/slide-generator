@@ -2018,7 +2018,7 @@ async function loadStarters() {
     }
     return;
   }
-  state.starters = valid.slice(0, 3);
+  state.starters = valid;
   if (errBox) errBox.classList.add("hidden");
   renderStarters();
   if (state.purposeId && !$("#view-editor").classList.contains("hidden")) updateEditorSubtitle();

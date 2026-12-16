@@ -60,6 +60,11 @@ CATEGORY_MAP = {
     "18_aurora_glass": "3d",
     "19_architect_blueprint": "3d",
     "20_kintsugi_depth": "3d",
+    "21_swiss_bauhaus_3d": "3d",
+    "22_obsidian_fintech_3d": "3d",
+    "23_terracotta_monolith_3d": "3d",
+    "24_botanical_crystal_3d": "3d",
+    "25_cyber_lattice_3d": "3d",
 }
 
 CATEGORY_LABEL = {

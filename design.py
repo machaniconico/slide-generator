@@ -64,6 +64,11 @@ _PALETTES = {
     "18_aurora_glass": (("8AC4FF", "7363E2"), ("FFA9CC", "FF805F"), ("185466", "513688")),
     "19_architect_blueprint": (("91ADFF", "3681F2"), ("FFCE75", "FA8E48"), ("184578", "147390")),
     "20_kintsugi_depth": (("F1A277", "B87538"), ("AFDDBF", "8FAD93"), ("674318", "875D2B")),
+    "21_swiss_bauhaus_3d": (("891826", "102F89"), ("185A65", "D88531"), ("FF8875", "699AFF")),
+    "22_obsidian_fintech_3d": (("4FB997", "C69C61"), ("94C7FF", "BC93DF"), ("006455", "A5763B")),
+    "23_terracotta_monolith_3d": (("783320", "986130"), ("385C49", "94AE7C"), ("FFAE86", "DBAF61")),
+    "24_botanical_crystal_3d": (("124939", "278773"), ("454284", "79A4C8"), ("88E8B4", "44C6CA")),
+    "25_cyber_lattice_3d": (("E18B37", "5ECADB"), ("DEAEFF", "59FFCC"), ("8E4208", "23738E")),
 }
 
 

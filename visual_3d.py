@@ -529,8 +529,200 @@ class Scene:
                 self.draw.ellipse(pixels([(x-r,342-r),(x+r,342+r)]), outline=self.a, width=S)
             self.prism(x,342,.096)
 
+    def poly(self, points, color, alpha=255):
+        self.draw.polygon(pixels(points), color + (alpha,))
+
+    def bauhaus(self, x, y, scale):
+        pitch = {2: .23, 4: .68, 7: .34}.get(self.index, .43)
+        cam = Camera(x, y, scale, yaw=.46+.04*self.index, pitch=pitch)
+        for z in (-205, 0, 205):
+            self.line([cam.project((u,-190,z))[:2] for u in (-290,390)], self.ink, 1, 146)
+        self.line([(x+195*scale,y+t*scale) for t in (-320,285)], self.ink, 2, 186)
+        for i in range(12):
+            u = x+(62+i*9)*scale
+            self.line([(u,y-231*scale),(u,y-181*scale)], self.ink, 2*scale)
+        # Plinth and a hard shadow on the ground plane.
+        self.poly([cam.project((u,-190,v))[:2] for u,v in
+                   ((-190,164),(190,164),(385,68),(385,-260),(-190,-164))], self.ink, 82)
+        self.box(cam, (0,-158,0), (380,64,328), self.ink)
+        self.flush()
+        self.box(cam, (67,-68,-68), (221,116,155), self.b)
+        self.flush()
+        # A cylinder with a curved terminator and a lit top cap.
+        u,v,_ = cam.project((-87,-126,29))
+        h = scale*(180+61*cos(self.index))
+        r = 92*scale
+        for j in range(181):
+            t = j/90-1
+            dx = r*t
+            dy = r*sin(pitch)*sqrt(max(0,1-t*t))
+            tint = mix(self.ink, self.b, .22+.78*cos(1.22*t+.37)**2)
+            self.line([(u+dx,v+dy),(u+dx,v+dy-h)], tint, 1+scale)
+        self.draw.ellipse(pixels([(u-r,v-h-r*sin(pitch)),(u+r,v-h+r*sin(pitch))]),
+                          mix(self.b, WHITE, .43))
+        self.glow(u+14*scale,v-h,111*scale,32*scale,BLACK,205)
+        cy = v-h-114*scale
+        # Nested disks converge toward the light source, staying inside the limb.
+        for j in range(181):
+            t = j/180
+            radius = 114*scale*(1-t)
+            cx, top = u-47*scale*t, cy-57*scale*t
+            tint = mix(mix(BLACK,self.a,.46+.54*sin(t*pi/2)), WHITE, .36*t**3)
+            self.draw.ellipse(pixels([(cx-radius,top-radius),(cx+radius,top+radius)]), tint)
+        self.box(cam, (101,-66,98), (119,120,117), mix(self.bg,WHITE,.8))
+        self.flush()
+
+    def fintech(self, x, y, scale):
+        cam = Camera(x,y,scale,yaw=-.24,pitch=.31,focal=980)
+        for i in range(9):
+            u = (i-4)*56
+            h = 176+31*i+57*sin(i*1.43+self.index)
+            color = self.b if i in (2,7) else self.a
+            self.box(cam, (u,h/2-180,-78), (36,h,40), color, 148)
+            self.flush()
+            for k in range(36):
+                shine = .85*abs(cos(k*.1+.4))**22
+                tint = mix(mix(BLACK,color,.19+.52*k/36),WHITE,shine)
+                self.line([cam.project((u+k-18,v,-58))[:2] for v in (-180,h-180)],
+                          tint, 1+scale)
+            p = cam.project((u,h-180,-58))[:2]
+            self.glow(*p,53*scale,21*scale,color,198)
+        # Painter's order across a ruled data surface, with a gold leading edge.
+        prev = None
+        for j in range(54):
+            row = []
+            z = j*4-34
+            for i in range(101):
+                u = (i-50)*6
+                v = 53*sin(u/64-z/76+self.index*.6)+u*.18-z*.32-75
+                row.append(cam.project((u,v,z))[:2])
+            if prev:
+                self.poly(prev+row[::-1], mix(self.bg,self.a,.19), 220)
+                for i in range(0,101,4):
+                    self.line([prev[i],row[i]], self.a, .8, 144)
+            tint = mix(self.a, WHITE, .83*cos(j/10)**18)
+            self.line(row, self.b if j==53 else tint, (3 if j==53 else 1)*scale, 136+2*j)
+            prev = row
+        for pt in row[10::20]:
+            self.node(*pt,4*scale,self.b)
+
+    def monolith(self, x, y, scale):
+        cam = Camera(x,y,scale,yaw=.38+.035*self.index,pitch=.26,focal=1500)
+        slabs = []
+        for i in range(5):
+            u = (i-2)*99
+            height = 341+148*cos(i*1.08+self.index*.64)
+            color = (self.b,self.a,self.bg,self.a,self.b)[i]
+            slabs.append((u,height,color))
+            shadow = [(u-34,94),(u+34,94),(u+34+height*.71,-156),(u-34,-94)]
+            self.poly([cam.project((a,-202,b))[:2] for a,b in shadow], self.ink, 88)
+        for u,h,color in slabs:
+            self.box(cam, (u,h/2-202,0), (68,h,188), color)
+            self.flush()
+            # Raking sunlight across the facade, textured with fine stone strata.
+            for j in range(int(h)):
+                t = j/h
+                light = .32+.62*t+self.rng.uniform(-.038,.038)
+                tint = mix(self.ink,color,light)
+                self.line([cam.project((u+d,j-202,94))[:2] for d in (-34,34)], tint, 1.7*scale)
+            cut = min(h-72,145+.26*u)
+            face = [(u-34,cut),(u+34,cut+68),(u+34,h),(u-34,h)]
+            self.poly([cam.project((a,b-202,94))[:2] for a,b in face], (255,222,171), 93)
+            self.line([cam.project((u-34,v-202,94))[:2] for v in (0,h)], WHITE, 1, 200)
+        for i in range(5):
+            self.box(cam, (0,-206-9*i,122+i*29), (510,9,29), self.bg)
+            self.flush()
+
+    def crystal(self, x, y, scale):
+        for i in range(18):
+            r = (43+10*i+.66*i*i)*scale
+            ring = [(x+r*cos(t),y+scale*184+r*(.25*sin(t)+.026*cos(3*t+self.index)))
+                    for t in (j*pi/80 for j in range(161))]
+            self.line(ring, self.b, 3 if i%4==0 else 1, 190-8*i)
+            self.line([(u,v+2) for u,v in ring], WHITE, 1, 186)
+        self.glow(x,y+178*scale,246*scale,53*scale,self.a,169)
+        clusters = {
+            2: ((0,-65,1.15),),
+            4: ((-97,-46,.98),(109,18,.78)),
+            7: ((-201,102,.31),(197,102,.34),(-116,26,.63),(118,22,.65),(0,-75,1)),
+        }
+        for dx,dy,size in clusters.get(self.index, ((-156,51,.52),(136,87,.42),(0,-44,1))):
+            cam = Camera(x+dx*scale,y+dy*scale,size*scale,
+                         yaw=.36*self.index+size,pitch=.16,focal=940)
+            belt = [(154*cos(i*pi/4),34*sin(i*pi/2),154*sin(i*pi/4)) for i in range(8)]
+            for i,p in enumerate(belt):
+                q = belt[(i+1)%8]
+                for sign in (-1,1):
+                    apex = (sign*36,sign*223,0)
+                    mid = (p[0]*.67,sign*115,p[2]*.67)
+                    for k,tri in enumerate(((p,q,mid),(q,apex,mid),(mid,apex,p))):
+                        tint = mix(self.a,self.b,(1+cos(i*2+k+sign))/2)
+                        self.face(cam,tri,mix(tint,WHITE,.56 if k==1 else .1),129,WHITE)
+            self.flush()
+            self.glow(*cam.project((36,223,0))[:2],55*scale,55*scale,WHITE,235)
+
+    def lattice(self, x, y, scale):
+        pitch = {2: .82, 4: .12, 7: 1.38}.get(self.index, .35)
+        cam = Camera(x,y+32*scale,scale,yaw=.17*self.index,pitch=pitch,focal=950)
+        prev = None
+        lights = []
+        for j in range(25):
+            angle = (j-9)*pi/32
+            r = 254*cos(angle) * (1+.22*sin(5*angle) if self.index == 4 else 1)
+            row = [cam.project((r*cos(t),260*sin(angle),r*sin(t)))
+                   for t in ((i+j*.36)*pi/20 for i in range(40))]
+            for i,p in enumerate(row):
+                depth = (p[2]+270)/540
+                hot = (i+2*j)%13==0
+                color = self.a if hot else self.b
+                for q in ([row[i-1]] + ([prev[i],prev[i-1]] if prev else [])):
+                    self.line([p[:2],q[:2]],color,scale*(.55+1.18*depth),
+                              round(17+169*depth**2))
+                if hot or (i+j)%7==0:
+                    lights.append((depth,p[:2],color,hot))
+            prev = row
+        for depth,p,color,hot in sorted(lights):
+            if depth>.42:
+                self.node(*p,scale*(5 if hot else 2)*depth,color)
+
+    def collection_background(self):
+        if self.style in (22,25):
+            self.glow(1280,420,573,550,self.a,52)
+            cam = Camera(1220,642,yaw=.32,pitch=.31,focal=1100)
+            for i in range(-20,21):
+                for axis in (0,1):
+                    grid = [(i*57,0,z) if axis else (z,0,i*57) for z in (-1500,560)]
+                    self.line([cam.project(p)[:2] for p in grid],self.b,1,52)
+            for _ in range(430):
+                u,v = self.rng.randrange(W),self.rng.randrange(H)
+                self.line([(u,v),(u+2,v)],self.b,1,133)
+        elif self.style == 23:
+            for u,width in ((250,340),(688,54),(928,528)):
+                self.poly([(u,900),(u+width,900),(u+width+622,0),(u+622,0)],WHITE,103)
+            for _ in range(22000):
+                u,v = self.rng.randrange(W),self.rng.randrange(H)
+                self.line([(u,v),(u+2,v)],self.ink,1,self.rng.randrange(12,48))
+        elif self.style == 24:
+            self.glow(1350,365,670,535,self.b,97)
+            for i in range(22):
+                self.line([(u,650+9*i+87*sin(u/170+i*.08)) for u in range(0,W+8,8)],
+                          self.a,1,58)
+        else:
+            for i in range(0,W,80):
+                self.line([(i,0),(i,H)],self.ink,1,28)
+            for i in range(0,H,80):
+                self.line([(0,i),(W,i)],self.ink,1,28)
+            for r in (272,278,324):
+                self.draw.arc(pixels([(1250-r,416-r),(1250+r,416+r)]),
+                              145,328,self.a,2*S)
+
     def compose(self, kind, stats_values=None):
-        self.environment()
+        motif = {21: self.bauhaus, 22: self.fintech, 23: self.monolith,
+                 24: self.crystal, 25: self.lattice}.get(self.style)
+        if motif:
+            self.collection_background()
+        else:
+            self.environment()
         if self.style == 17:
             self.terrain()
         elif self.style == 18:
@@ -542,7 +734,16 @@ class Scene:
             # The whole field under KPI labels, card gaps and flow captions
             # shares one exposure. Keep the illuminated instruments above it.
             self.image.paste(self.bg, (0,0,W*S,H*S), Image.new("L", self.image.size, 220))
-        if kind in ("cover", "overview", "agenda"):
+        if motif and kind in ("cover", "overview", "agenda", "section"):
+            if kind == "section":
+                # Vary framing as well as geometry across the three chapters.
+                for i in range(1, {2: 2, 4: 3, 7: 4}.get(self.index, 2)):
+                    self.line([(1010,74+i*9),(1095,74+i*9)], self.a, 3)
+                motif(1248,414, .82 + .025*self.index)
+            else:
+                motif(*{"cover": (1250,436,1.03), "overview": (1297,446,.81),
+                        "agenda": (1356,132,.33)}[kind])
+        elif kind in ("cover", "overview", "agenda"):
             x, y, scale = {"cover": (1220,466,1.08), "overview": (1300,454,.79),
                            "agenda": (1348,152,.42)}[kind]
             if self.style == 16:
@@ -567,10 +768,16 @@ class Scene:
             else:
                 self.portal()
         elif kind == "stats":
+            if motif:
+                motif(1400,98,.24)
             self.gauges(stats_values)
         elif kind == "timeline":
             self.timeline()
+            if motif:
+                motif(1400,66,.16)
         elif kind == "cards":
+            if motif:
+                motif(1400,66,.16)
             for x in (84,810):
                 for y in (348,570):
                     self.glow(x+360,y+196,597,29,BLACK,100)
@@ -584,6 +791,10 @@ class Scene:
                 for j in range(22):
                     self.line([(800+u,y+sign*(j*3+u*u/1950)) for u in range(-780,781,10)],
                               mix(self.a,self.b,j/22),1,154)
+                if motif:
+                    if sign < 0:
+                        motif(829,154,.34)
+                    continue
                 if sign > 0 and self.style in (18, 19):
                     continue
                 if self.style == 18:
