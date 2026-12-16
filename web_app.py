@@ -537,7 +537,7 @@ def _check_hard_lengths(content):
     return problems
 
 
-def _check_limits(content):
+def _check_limits(content, root_path=""):
     """件数・1 フィールド・合計文字数・深さの上限。違反は details 付き ValueError。"""
     problems = []
     total = [0]
@@ -559,9 +559,9 @@ def _check_limits(content):
             for k, x in v.items():
                 walk(x, "%s.%s" % (path, k) if path else str(k), depth + 1)
 
-    walk(content, "", 0)
+    walk(content, root_path, 0)
     if total[0] > MAX_TOTAL_CHARS:
-        problems.append({"path": "", "message": "全体の文字数が多すぎます（上限%d文字、現在%d文字）" % (MAX_TOTAL_CHARS, total[0])})
+        problems.append({"path": root_path, "message": "全体の文字数が多すぎます（上限%d文字、現在%d文字）" % (MAX_TOTAL_CHARS, total[0])})
     if problems:
         err = ValueError(problems[0]["message"])
         err.details = problems
@@ -799,7 +799,7 @@ def api_stats_art(tid):
     if not isinstance(stats, list) or len(stats) != 3:
         return jsonify({"error": "stats は3件の配列で送信してください。"}), 400
     try:
-        _check_limits(stats)
+        _check_limits(stats, root_path="stats")
     except ValueError as e:
         return jsonify({"error": str(e), "details": e.details}), 400
     try:

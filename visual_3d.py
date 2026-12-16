@@ -7,7 +7,7 @@ import re
 import unicodedata
 from functools import lru_cache
 from io import BytesIO
-from math import cos, sin, pi, sqrt, hypot, isfinite
+from math import cos, sin, pi, sqrt, hypot, isfinite, floor, log10
 from random import Random
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -32,18 +32,29 @@ def parse_kpi_ratios(stats_items):
     for item in (stats_items or [])[:3]:
         raw = item[0] if isinstance(item, (list, tuple)) and item else item
         text = unicodedata.normalize("NFKC", str(raw)).replace(",", "").replace("−", "-")
-        match = re.search(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", text)
+        match = re.search(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", text)
         if not match or not isfinite(value := float(match[0])):
             values.append(None)
             continue
         unit = text[match.end():].strip().lower()
-        if unit in ("倍", "×"):
+        if unit.startswith("%"):
+            unit = "%"
+        elif unit.startswith("倍") or re.match(r"[x×](?:$|[^a-z0-9])", unit):
             unit = "x"
         if unit != "%":
-            decade = 1.0
-            while value > 10 * decade:
-                decade *= 10
-            scale = (5 if value <= 5 * decade else 10) * decade
+            scale = 5.0
+            if value > 0:
+                exp = max(0, floor(log10(value)))
+                # Keep powers of ten at the top of their scale.
+                while exp > 0 and value <= 10.0 ** exp:
+                    exp -= 1
+                while exp < 308 and value > 10.0 ** (exp + 1):
+                    exp += 1
+                scale = float(f"5e{exp}")
+                if value > scale and exp < 308:
+                    scale = 10.0 ** (exp + 1)
+            if not isfinite(scale) or value > scale:
+                scale = value
             scales[unit] = max(scales.get(unit, 0), scale)
         values.append((value, unit))
 
@@ -51,7 +62,11 @@ def parse_kpi_ratios(stats_items):
     for i, entry in enumerate(values):
         if entry is not None:
             value, unit = entry
-            ratios[i] = max(0.15, min(1.0, value / scales[unit]))
+            ratio = value / scales[unit]
+            if unit != "%":
+                # Float division can leave a decimal ratio one ULP off.
+                ratio = round(ratio, 15)
+            ratios[i] = max(0.15, min(1.0, ratio))
     return tuple(ratios)
 
 
@@ -608,13 +623,28 @@ def _render(theme_id, palette, index, kind, stats_values=None):
     return scene.finish(kind)
 
 
+@lru_cache(maxsize=64)
+def _render_stats(theme_id, palette, index, kind, stats_values=None):
+    scene = Scene(theme_id, index, *palette)
+    scene.compose(kind, stats_values)
+    return scene.finish(kind)
+
+
 def render_slide_art(theme, slide_index, slide_kind, stats_values=None) -> bytes:
     """Render a background, optionally with three normalized KPI ratios."""
     if slide_kind != "stats":
         stats_values = None
     elif stats_values is not None:
-        stats_values = tuple(max(.15, min(1., float(v))) for v in stats_values)
-        if len(stats_values) != 3:
+        ratios = []
+        for v in stats_values:
+            f = float(v)
+            if not isfinite(f):
+                raise ValueError("Expected finite KPI ratios")
+            ratios.append(round(max(.15, min(1., f)) * 200) / 200)
+        if len(ratios) != 3:
             raise ValueError("Expected three KPI ratios")
+        stats_values = tuple(ratios)
     palette = tuple(tuple(theme[k]) for k in ("bg", "accent", "accent2", "ink"))
-    return _render(theme["id"], palette, slide_index, slide_kind, stats_values)
+    if stats_values is None:
+        return _render(theme["id"], palette, slide_index, slide_kind, None)
+    return _render_stats(theme["id"], palette, slide_index, slide_kind, stats_values)

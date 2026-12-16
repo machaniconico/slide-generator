@@ -66,6 +66,18 @@ class StatsArtApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {"art3d": False, "slideIndex": 6, "src": None})
 
+    def test_stats_validation_error_path(self):
+        response = self.client.post(
+            self.url, json={"stats": ["x" * (web_app.MAX_FIELD_CHARS + 1), "1", "2"]})
+        self.assertEqual(response.status_code, 400)
+        details = response.get_json()["details"]
+        self.assertTrue(details[0]["path"].startswith("stats."), details)
+        response = self.client.post(
+            self.url, json={"stats": [["x" * 2000] * 6] * 3})
+        self.assertEqual(response.status_code, 400)
+        details = response.get_json()["details"]
+        self.assertEqual(details[0]["path"], "stats")
+
     def test_invalid_requests(self):
         response = self.client.post("/api/templates/unknown/stats-art", json={})
         self.assertEqual(response.status_code, 404)
@@ -137,6 +149,23 @@ class ArtworkTests(unittest.TestCase):
         self.assertEqual(parse(["4.8", "3.2x", "非公開"]), (.96, .64, .5))
         self.assertEqual(parse(["1,250万円", "2,500万円", "５倍"]), (.25, .5, 1.))
         self.assertEqual(parse([]), (.5, .5, .5))
+        self.assertEqual(parse(["120%", "3倍", "85%"]), (1., .6, .85))
+
+    def test_kpi_ratio_suffixes(self):
+        parse = visual_3d.parse_kpi_ratios
+        self.assertEqual(parse(["120%増", "+15% YoY", "８５％達成"]), (1., .15, .85))
+        self.assertEqual(parse(["3.2倍達成", "5倍"]), (.64, 1., .5))
+
+    def test_kpi_ratio_scientific_notation(self):
+        parse = visual_3d.parse_kpi_ratios
+        self.assertEqual(parse(["1e-07", "1e16", "1e309"]), (.15, 1., .5))
+        self.assertEqual(parse(["1e308"]), (1., .5, .5))
+        self.assertEqual(parse([1e25, 9e24, 5e24]), (1.0, 0.9, 0.5))
+
+    def test_kpi_ratio_multiplier_normalization(self):
+        parse = visual_3d.parse_kpi_ratios
+        self.assertEqual(parse(["３Ｘ達成", "10倍", "3×達成"]), (.3, 1., .3))
+        self.assertEqual(parse(["3×4", "10倍", "3x4"]), (0.6, 1.0, 0.6))
 
     def test_dynamic_gauges_all_themes(self):
         index = SLIDE_KINDS.index("stats")
@@ -228,6 +257,34 @@ class ArtworkTests(unittest.TestCase):
             for el in slide["elements"]:
                 self.assertFalse(el.get("src", "").lower().startswith("data:image/bmp"))
         self.assertEqual(scene["slides"], original["slides"])
+
+    def test_stats_cache_isolation_and_quantization(self):
+        class FakeScene:
+            def __init__(self, *args):
+                pass
+
+            def compose(self, *args):
+                pass
+
+            def finish(self, kind):
+                return b"fake"
+
+        theme = PREMIUM[0]
+        index = SLIDE_KINDS.index("stats")
+        visual_3d._render.cache_clear()
+        visual_3d._render_stats.cache_clear()
+        backdrop = visual_3d.render_slide_art(theme, 0, "cover")
+        self.assertEqual(visual_3d._render.cache_info().currsize, 1)
+        with patch.object(visual_3d, "Scene", FakeScene):
+            for i in range(70):
+                visual_3d.render_slide_art(theme, index, "stats", [.15 + i / 100, .5, .5])
+        self.assertEqual(visual_3d._render_stats.cache_info().currsize, 64)
+        self.assertEqual(visual_3d._render.cache_info().currsize, 1)
+        self.assertIs(backdrop, visual_3d.render_slide_art(theme, 0, "cover"))
+        visual_3d._render_stats.cache_clear()
+        first = visual_3d.render_slide_art(theme, index, "stats", [.501, .5, .5])
+        second = visual_3d.render_slide_art(theme, index, "stats", [.502, .5, .5])
+        self.assertIs(first, second)
 
     def test_cold_and_cached_determinism(self):
         for theme in PREMIUM:
