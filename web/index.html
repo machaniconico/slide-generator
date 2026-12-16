@@ -242,6 +242,20 @@
           </details>
           <div class="form-col">
             <form id="fields" novalidate></form>
+            <details class="notes-disclosure" id="speaker-notes-box">
+              <summary>
+                <span>発表者ノート（任意）</span>
+                <span id="speaker-note-badge" class="notes-badge" hidden>入力あり</span>
+              </summary>
+              <div class="field notes-field">
+                <div class="field-head">
+                  <label for="speaker-note-input" id="speaker-note-label">このページのノート</label>
+                  <div class="field-meta"><span id="speaker-note-count" class="field-count">0 / 2000</span></div>
+                </div>
+                <textarea id="speaker-note-input" rows="3" placeholder="話す内容や補足のメモ" aria-describedby="speaker-note-help speaker-note-count"></textarea>
+                <p id="speaker-note-help" class="notes-help">PPTX の「ノート」欄に書き出します。発表中は N キーで表示できます（スライドに重ねるため、投影中は聞き手にも見えます）。</p>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -266,7 +280,7 @@
       <li>「Markdown取込」に AI が作った構成案やメモを貼り付けると、各ページの入力欄に振り分けます。反映した直後は「前の内容に戻す」で戻せます。</li>
       <li>「デザイン設定」で配色・書体・密度・動きを選べます。「デザインを標準に戻す」でいつでも元に戻せます。</li>
       <li>「ブランドキット・ロゴ」でロゴ（PNG・JPEG・SVG）を入れられます。設定は名前を付けて保存でき、JSON で別のパソコンへ移せます。</li>
-      <li>「発表」で全画面のスライドショーを始められます。→ ・ Space ・ クリックで進み、← で戻り、Esc で終わります。</li>
+      <li>「発表」で全画面のスライドショーを始められます。→ ・ Space ・ クリックで進み、← で戻り、Esc で終わります。下の操作列で経過時間を一時停止・リセットでき、N キーで発表者ノートを表示できます。</li>
       <li>「PPTXを書き出す」で10枚のPowerPointファイルをダウンロードします。</li>
       <li>「PDF保存」と「PNG(ZIP)」は、プレビューを画像にして保存します。PowerPoint は不要ですが、PDF の文字は画像になるため検索や編集はできません。</li>
     </ol>
@@ -366,11 +380,25 @@
   <p id="present-counter" class="present-counter" aria-live="polite"></p>
   <div id="present-viewport" class="present-viewport"></div>
   <div class="present-progress" aria-hidden="true"><span id="present-progress"></span></div>
+  <div class="present-dock">
+  <section id="present-notes-panel" class="present-notes-panel hidden" aria-labelledby="present-notes-title">
+    <h2 id="present-notes-title" class="present-notes-title">発表者ノート</h2>
+    <div id="present-notes-body" class="present-notes-body" tabindex="0" aria-live="polite"></div>
+  </section>
   <div class="present-bar">
     <button type="button" class="present-btn" id="present-prev" aria-label="前へ（←）" title="前へ（←）"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
     <button type="button" class="present-btn" id="present-next" aria-label="次へ（→）" title="次へ（→）"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
-    <span class="present-hint">→ ・ Space ・ クリックで進む　← で戻る　Esc で終了</span>
-    <button type="button" class="present-btn present-exit" id="present-exit">終了</button>
+    <span class="present-hint"><span>→ ・ Space ・ クリックで進む　← で戻る　N でノート　Esc で終了</span></span>
+    <div class="present-tools">
+      <div class="present-timer-group" role="group" aria-label="経過時間">
+        <span id="present-timer" class="present-timer" role="timer" aria-label="経過時間">00:00</span>
+        <button type="button" class="present-btn present-text" id="present-timer-toggle" aria-pressed="false">一時停止</button>
+        <button type="button" class="present-btn present-text" id="present-timer-reset" aria-label="リセット（経過時間）">リセット</button>
+      </div>
+      <button type="button" class="present-btn present-text" id="present-notes-toggle" aria-pressed="false" aria-expanded="false" aria-controls="present-notes-panel" aria-keyshortcuts="N">ノート (N)</button>
+      <button type="button" class="present-btn present-exit" id="present-exit">終了</button>
+    </div>
+  </div>
   </div>
 </div>
 

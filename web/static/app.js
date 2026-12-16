@@ -8,6 +8,7 @@ import { renderSlideImages, downloadName, TOO_LARGE_MESSAGE } from "./slide_expo
 import { applyBrandLogoToScene, deleteBrandKit, exportBrandKitJson, loadBrandKits, MAX_KIT_FILE_BYTES,
   normalizeBrandKit, normalizeLogoState, rasterizeLogoFile, saveBrandKit, STORAGE_KEY as BRAND_STORAGE_KEY,
   validateBrandKitImport } from "./brand_kit.js";
+import { NOTE_MAX_CHARS, assignNotes, isValidNotes, limitNoteInput, noteAt, setNote } from "./speaker_notes.js";
 // design_state.js も通常の <script>(index.html)がグローバル DesignState に置く(node --test から require するため)
 const DS = globalThis.DesignState;
 
@@ -419,10 +420,12 @@ function applyDraft(entry) {
   const draft = entry.draft;
   const { content, lossy } = restoreDraftContent(state.sample, draft.content);
   const knownTemplate = typeof draft.templateId === "string" && state.templates.some((t) => t.id === draft.templateId);
+  const notesIntact = isValidNotes(draft.content.notes);
+  assignNotes(content, content.notes);
   const designIntact = JSON.stringify(DS.toContent(designOf(content))) === JSON.stringify(draft.content.design === undefined ? null : draft.content.design);
   // 欠落の補完・型の補正・記入例での穴埋めなしに、保存されていた内容そのままを戻せたか
-  const exact = knownTemplate && !lossy && designIntact && JSON.stringify(content) === JSON.stringify(draft.content);
-  if (!(knownTemplate && !lossy && designIntact)) showRecoveryNotice(entry.raw);
+  const exact = knownTemplate && !lossy && designIntact && notesIntact && JSON.stringify(content) === JSON.stringify(draft.content);
+  if (!(knownTemplate && !lossy && designIntact && notesIntact)) showRecoveryNotice(entry.raw);
   if (!designIntact) {            // 不正な design は使える値(既定を含む)に直して戻す
     const fixed = DS.toContent(designOf(content));
     if (fixed) content.design = fixed;
@@ -1067,6 +1070,48 @@ function renderFields() {
     }
     form.appendChild(wrap);
   }
+  syncSpeakerNote();
+}
+
+/* 発表者ノート欄(入力欄の下。作り直さないので開閉の状態はページを移っても保たれる) */
+function syncSpeakerNote() {
+  const input = $("#speaker-note-input");
+  const value = noteAt(state.content && state.content.notes, state.activeSlide);
+  if (input.value !== value) input.value = value;   // 同じ値は書き直さない(カーソル位置を保つ)
+  $("#speaker-note-label").textContent = (state.activeSlide + 1) + "枚目のノート";
+  updateSpeakerNoteMeta();
+}
+
+function updateSpeakerNoteMeta() {
+  const value = $("#speaker-note-input").value;
+  const length = charCount(value);
+  const counter = $("#speaker-note-count");
+  counter.textContent = length + " / " + NOTE_MAX_CHARS;
+  counter.classList.toggle("is-over", length > NOTE_MAX_CHARS);
+  $("#speaker-note-badge").hidden = value.trim() === "";
+}
+
+function bindSpeakerNote() {
+  const commit = (e) => {
+    if (!state.content) return;
+    const input = e.target;
+    const previous = noteAt(state.content.notes, state.activeSlide);
+    const limited = limitNoteInput(previous, input.value, input.selectionEnd);
+    if (limited.value !== input.value) {
+      // 変換中に書き換えると IME が壊れるので、確定(compositionend)まで待つ
+      if (e.isComposing) { updateSpeakerNoteMeta(); return; }
+      input.value = limited.value;
+      input.setSelectionRange(limited.caret, limited.caret);
+    }
+    updateSpeakerNoteMeta();
+    if (limited.value === previous) return;
+    setNote(state.content, state.activeSlide, limited.value);
+    $("#validation-summary").classList.add("hidden");
+    expireUndo();
+    markDirty();
+  };
+  $("#speaker-note-input").addEventListener("input", commit);
+  $("#speaker-note-input").addEventListener("compositionend", commit);
 }
 
 const STYLE_SOURCE_LABEL = {
@@ -2061,7 +2106,8 @@ function showValidation(errors, heading = "入力内容を確認してくださ�
   const list = document.createElement("ul");
   for (const error of errors) {
     const li = document.createElement("li");
-    const location = fieldLocation(error.path || "");
+    const note = /^notes\.(\d)$/.exec(error.path || "");
+    const location = note ? { slide: Number(note[1]), label: "発表者ノート" } : fieldLocation(error.path || "");
     if (location) {
       const link = document.createElement("button");
       link.type = "button";
@@ -2069,7 +2115,8 @@ function showValidation(errors, heading = "入力内容を確認してくださ�
       link.addEventListener("click", () => {
         state.activeSlide = location.slide;
         renderRail(); renderFields(); renderPreview(); renderQuality();
-        document.getElementById("f-" + error.path.replace(/[^a-zA-Z0-9]+/g, "-")).focus();
+        if (note) $("#speaker-notes-box").open = true;
+        document.getElementById(note ? "speaker-note-input" : "f-" + error.path.replace(/[^a-zA-Z0-9]+/g, "-")).focus();
       });
       li.appendChild(link);
     } else li.textContent = error.message;
@@ -2712,6 +2759,7 @@ async function init() {
     markDirty();
   });
   bindDesignPanel();
+  bindSpeakerNote();
   bindBrandPanel();
   bindMarkdownImport();
   for (const [format, spec] of Object.entries(SLIDE_EXPORTS)) $(spec.button).addEventListener("click", () => exportSlides(format));
@@ -2719,6 +2767,7 @@ async function init() {
   presenter = createPresenter({
     stage,
     drawSlide: (svg, i) => drawSlide(svg, presentScene, i),
+    getNote: (i) => noteAt(state.content && state.content.notes, i),
   });
   let presentStarting = false;
   $("#present-start").addEventListener("click", async (e) => {
@@ -2783,6 +2832,7 @@ async function init() {
         toast("読み込み中に編集があったため、取り込みを中止しました。もう一度JSONを選択してください。", true);
         return;
       }
+      assignNotes(parsed, parsed.notes);
       state.content = parsed;
       designStore.dispatch({ type: "importContent", templateId: state.templateId, design: designOf(parsed) });
       state.purposeId = null;

@@ -89,9 +89,36 @@ def _require_str(obj, path):
     return obj
 
 
-# 必須キー以外で生成・Web が読む上位キー(design は normalize_design が検証)。型の情報源はここ 1 箇所。
+# 必須キー以外で生成・Web が読む上位キー(design は normalize_design、notes は _validate_notes が検証)。型の情報源はここ 1 箇所。
 # 文字列のみ許可し、null(None)は「既定」として扱う。新しい上位キーを読むときはここへ足す。
 OPTIONAL_TOP_LEVEL_STR = ("style", "color")
+
+# 発表者ノート(任意)の上限。content_schema.json と web/static/speaker_notes.js も同じ値
+MAX_NOTES = 10
+MAX_NOTE_CHARS = 2000
+
+
+def _notes_error(message, path="notes"):
+    err = ValueError(message)
+    err.details = [{"path": path, "message": message}]
+    return err
+
+
+def _validate_notes(notes):
+    """notes は省略・null か、MAX_NOTES 件以内の文字列の配列。"""
+    if notes is None:
+        return
+    if not isinstance(notes, list):
+        raise _notes_error("発表者ノート(notes)は文字列の配列で指定してください（現在の型: %s）" % type(notes).__name__)
+    if len(notes) > MAX_NOTES:
+        raise _notes_error("発表者ノート(notes)は%d件以内にしてください（現在%d件）" % (MAX_NOTES, len(notes)))
+    for i, note in enumerate(notes):
+        if not isinstance(note, str):
+            raise _notes_error("%d枚目の発表者ノートは文字列で指定してください（現在の型: %s）" % (i + 1, type(note).__name__),
+                               "notes.%d" % i)
+        if len(note) > MAX_NOTE_CHARS:
+            raise _notes_error("%d枚目の発表者ノートは%d文字以内で入力してください（現在%d文字）" % (i + 1, MAX_NOTE_CHARS, len(note)),
+                               "notes.%d" % i)
 
 
 def validate_content(content):
@@ -105,6 +132,7 @@ def validate_content(content):
                              % (key, type(value).__name__))
     from design import normalize_design   # design.py が本モジュールを import するため遅延 import
     normalize_design(content.get("design"))
+    _validate_notes(content.get("notes"))
     for key in ("title_top", "title_mid", "title_bottom", "subtitle", "closing_quote"):
         if key not in content:
             raise ValueError("missing data for '%s'" % key)

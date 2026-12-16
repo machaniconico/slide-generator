@@ -504,7 +504,8 @@ class TopLevelTypeTests(unittest.TestCase):
                         for f in ("web_app.py", "generate_from_json.py", "generate_from_template.py"))
         used = set(re.findall(r"""content\.get\(\s*["'](\w+)["']""", src))
         required = {"title_top", "title_mid", "title_bottom", "subtitle", "sections", "closing_quote"}
-        self.assertEqual(used - required - {"design"}, set(OPTIONAL_TOP_LEVEL_STR))
+        # design と notes は文字列ではなく、専用の検証を持つ(normalize_design / _validate_notes)
+        self.assertEqual(used - required - {"design", "notes"}, set(OPTIONAL_TOP_LEVEL_STR))
 
 
 if __name__ == "__main__":

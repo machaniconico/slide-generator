@@ -509,6 +509,7 @@ function buildBase(base) {
   };
   for (const key of ["style", "color"]) if (typeof source[key] === "string") content[key] = source[key];
   if (isObject(source.design)) content.design = { ...source.design };
+  if (Array.isArray(source.notes)) content.notes = source.notes.slice();   // 発表者ノートは文章の取込で変えない
   return content;
 }
 

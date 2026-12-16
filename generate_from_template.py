@@ -11,6 +11,7 @@ import logging
 import math
 import os
 import random
+import re
 import subprocess
 import sys
 import unicodedata
@@ -619,6 +620,33 @@ def _embed_brand_logo(prs, brand_logo):
         picture._element.nvPicPr.cNvPr.set("descr", "ブランドロゴ")
 
 
+# notes に入れられない文字(XML 1.0 外の制御文字・単独サロゲート・非文字)。改行とタブは残す
+_NOTE_BAD_CHARS = re.compile(r"[\x00-\x08\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _apply_speaker_notes(prs, notes):
+    """発表者ノートを先頭から順に各スライドの「ノート」欄へ書く。
+
+    省略・空白だけの要素は何もしない(空の notes slide を作らず、テンプレートの既存ノートも変えない)。
+    native / legacy のどちらの経路でも、書き込む前に native と同じ検証を通す(不正な notes は ValueError)。
+    """
+    from native_templates import _validate_notes
+    _validate_notes(notes)
+    if notes is None:
+        return
+    for slide, note in zip(prs.slides, notes):
+        if not isinstance(note, str):
+            continue
+        # 改行は \n にそろえる(\r を残すと "_x000D_" という文字列になって表示される)
+        text = _NOTE_BAD_CHARS.sub("", note.replace("\r\n", "\n").replace("\r", "\n").replace("\v", "\n"))
+        if not text.strip():
+            continue
+        frame = slide.notes_slide.notes_text_frame
+        if frame is None:
+            raise ValueError("テンプレートのノート欄が見つからないため、発表者ノートを書き込めません。")
+        frame.text = text
+
+
 def generate_presentation(template_path, content, output_name, style_name=None, color_name=None,
                           randomize=False, seed=None, design=None, brand_logo=None):
     """
@@ -690,6 +718,7 @@ def generate_presentation(template_path, content, output_name, style_name=None, 
         if isinstance(raw_design, dict) and "animation" in raw_design:
             animation.apply_animation(prs, settings["animation"])
         _embed_brand_logo(prs, brand_logo)
+        _apply_speaker_notes(prs, content.get("notes"))
         output_path = os.path.join(OUTPUT_DIR, output_name)
         prs.save(output_path)
         print(f"生成完了: {output_path}")
@@ -873,6 +902,8 @@ def generate_presentation(template_path, content, output_name, style_name=None, 
     keep = [0, 1, 2, 4, 6, 7, 9, 12, 14, 16]
     delete_slides(prs, keep)
     _embed_brand_logo(prs, brand_logo)
+    # スライドを間引いた後に書く(notes の添字は出力のページ順)
+    _apply_speaker_notes(prs, content.get("notes") if isinstance(content, dict) else None)
 
     output_path = os.path.join(OUTPUT_DIR, output_name)
     prs.save(output_path)

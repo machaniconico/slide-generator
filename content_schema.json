@@ -105,6 +105,12 @@
       "description": "クロージングメッセージ（20文字以内推奨）",
       "maxLength": 30
     },
+    "notes": {
+      "type": ["array", "null"],
+      "description": "発表者ノート（省略可。先頭から順に1〜10枚目に対応。null は省略扱い）。PPTX の「ノート」欄に書き出し、空白だけの要素は書き込みません",
+      "maxItems": 10,
+      "items": { "type": "string", "maxLength": 2000 }
+    },
     "design": {
       "type": ["object", "null"],
       "description": "色・密度・動きの指定（省略可。null は省略扱い）",

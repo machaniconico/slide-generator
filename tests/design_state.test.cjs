@@ -513,7 +513,7 @@ test('presenter wakes on focus and Tab, and removes those listeners on close', a
 test('styles keep the focused presenter bar visible and give the editor title a snug focus ring', () => {
   const css = readStatic('styles.css');
   const hide = css.indexOf('.present-stage.is-idle .present-bar, .present-stage.is-idle .present-counter { opacity: 0; }');
-  const show = css.indexOf('.present-stage.is-idle .present-bar:focus-within, .present-stage.is-idle .present-bar:hover { opacity: 1; pointer-events: auto; }');
+  const show = css.indexOf('.present-stage.is-idle .present-bar:focus-within { opacity: 1; pointer-events: auto; }');
   assert.ok(hide >= 0 && show > hide);
   assert.match(css, /#editor-title:focus, #editor-title:focus-visible \{ outline: none; \}/);
   assert.match(css, /\.editor-head \.page-title \{[^}]*width: fit-content/);

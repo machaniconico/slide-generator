@@ -393,15 +393,23 @@ h1, h2, h3, .brand-name, .card-name, .starter-name { font-feature-settings: "pal
 .advanced { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .advanced summary { cursor: pointer; font-size: 13px; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
 
+/* ---------- 発表者ノート(入力欄の下の折りたたみ) ---------- */
+.notes-disclosure { margin-top: 10px; padding: 0 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.notes-disclosure > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; font-weight: 700; list-style: none; cursor: pointer; }
+.notes-disclosure > summary::-webkit-details-marker { display: none; }
+.notes-badge { margin-left: auto; padding: 0 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-hover); font-size: 11px; line-height: 20px; white-space: nowrap; }
+.notes-field { padding-bottom: 12px; margin: 0; }
+.notes-help { margin: 6px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+
 /* ---------- デザイン設定パネル ---------- */
 .design-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-l); padding: 0 16px; box-shadow: var(--shadow-1); }
 .design-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 48px; cursor: pointer; font-size: 14px; font-weight: 700; list-style: none; }
 .design-summary::-webkit-details-marker { display: none; }
-.design-summary::before {
+.design-summary::before, .notes-disclosure > summary::before {
   content: ""; width: 7px; height: 7px; margin: 0 4px 0 2px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
   transform: rotate(-45deg); transition: transform var(--fast) var(--ease-out);
 }
-.design-panel[open] > .design-summary::before { transform: rotate(45deg); }
+.design-panel[open] > .design-summary::before, .notes-disclosure[open] > summary::before { transform: rotate(45deg); }
 .design-summary-state { font-weight: 400; font-size: 12px; color: var(--muted); }
 .design-body {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 20px 28px;
@@ -539,8 +547,27 @@ body.present-open { overflow: hidden; }
   padding: 2px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 14px; letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums; transition: opacity 240ms ease; pointer-events: none;
 }
-.present-bar { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 12px 14px; transition: opacity 240ms ease; cursor: default; }
-.present-hint { flex: 0 1 34%; font-size: 12px; color: rgba(255, 255, 255, 0.82); text-align: left; padding-left: 8px; line-height: 1.4; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+/* 下端の段: ノートの面と操作列を縦に積む(面が操作列に重ならない)。段そのものはクリックを通す */
+.present-dock { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.present-dock > * { pointer-events: auto; }
+.present-notes-panel {
+  display: flex; flex-direction: column; width: min(880px, calc(100% - 28px)); max-height: 32vh; margin-bottom: 4px;
+  background: rgba(16, 18, 23, 0.9); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.24); border-radius: var(--radius-l); box-shadow: 0 18px 44px -16px rgba(0, 0, 0, 0.7);
+  color: #f4f5f7; color-scheme: dark; cursor: auto;
+}
+.present-notes-panel[data-enter="pointer"] { animation: notes-in 160ms var(--ease-out); }
+@keyframes notes-in { from { opacity: 0; transform: translateY(8px); } }
+.present-notes-title { flex: 0 0 auto; margin: 0; padding: 10px 18px 0; font-size: 12px; line-height: 1.5; letter-spacing: 0.08em; color: #c3c8d2; }
+.present-notes-body {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 14px; border-radius: 0 0 var(--radius-l) var(--radius-l);
+  font-size: clamp(15px, 0.7vw + 10px, 20px); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; line-break: strict;
+}
+.present-notes-body.is-empty { color: #b9bfca; }
+.present-notes-body:focus-visible { outline: 3px solid #8ec5ff; outline-offset: -3px; }
+.present-bar { position: relative; align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 12px 14px; transition: opacity 240ms ease; cursor: default; }
+.present-hint { flex: 0 1 calc(50% - 176px); min-width: 0; font-size: 12px; color: #fff; text-align: left; line-height: 1.4; }
+.present-hint > span { -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 3px 8px; border-radius: var(--radius-s); background: rgba(0, 0, 0, 0.6); }
 .present-btn {
   display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.45); background: rgba(0, 0, 0, 0.6); color: #fff; font: inherit; cursor: pointer;
@@ -548,9 +575,21 @@ body.present-open { overflow: hidden; }
 }
 .present-btn:hover { background: rgba(0, 0, 0, 0.85); border-color: #fff; }
 .present-btn:focus-visible { outline: 3px solid #8ec5ff; outline-offset: 2px; }
-.present-exit { font-size: 14px; padding: 0 18px; margin-left: auto; }
+.present-tools, .present-timer-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.present-tools { margin-left: auto; }
+.present-timer { min-width: 4.8em; padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); font-size: 16px; font-variant-numeric: tabular-nums; text-align: center; }
+.present-timer.is-paused { color: #ffd27a; }
+.present-text { padding: 0 14px; font-size: 14px; white-space: nowrap; }
+#present-timer-toggle { min-width: 6.6em; }   /* 一時停止 ↔ 再開 で隣が動かないようにする */
+/* 押下中は朱の塗り。白いスライドの上でも暗い背景の上でも形が分かる */
+.present-btn[aria-pressed="true"] { background: var(--primary); border-color: #fff; color: #fff; font-weight: 700; }
+.present-btn[aria-pressed="true"]:hover { background: var(--primary-hover); }
+.present-exit { font-size: 14px; padding: 0 18px; }
+/* 隠れた操作列はタップも受けない(タッチで見えないノートボタンを押して投影しないため)。
+   マウスは mousemove で is-idle が外れるので :hover の復帰は不要。キーボードは :focus-within で戻す */
 .present-stage.is-idle .present-bar, .present-stage.is-idle .present-counter { opacity: 0; }
-.present-stage.is-idle .present-bar:focus-within, .present-stage.is-idle .present-bar:hover { opacity: 1; pointer-events: auto; }
+.present-stage.is-idle .present-bar { pointer-events: none; }
+.present-stage.is-idle .present-bar:focus-within { opacity: 1; pointer-events: auto; }
 
 /* ---------- 3D テンプレ鑑賞の演出 ----------
    data-art3d / data-tilting / --tilt-* / --sheen-* は present.js の createStageTilt が付ける。
@@ -638,10 +677,21 @@ body.present-open { overflow: hidden; }
   #export-pptx { width: 100%; }
   .dialog { padding: 20px; }
 }
+/* 操作列の中央に置くページ番号が右側の操作に重なる幅では、番号を上端へ移す */
+@media (max-width: 1100px) {
+  .present-counter { top: 12px; bottom: auto; }
+  .present-hint { flex: 1 1 0; }
+}
+@media (max-width: 900px) {
+  .present-hint { display: none; }
+  .present-bar { flex-wrap: wrap; justify-content: center; }
+}
 @media (max-width: 640px) {
   .design-panel { padding: 0 12px; }
-  .present-hint { display: none; }
-  .present-counter { bottom: 22px; }
+  .present-bar { gap: 6px; padding: 10px 8px; }
+  .present-tools { flex: 1 1 100%; margin-left: 0; gap: 6px; }
+  .present-timer-group { gap: 6px; }
+  .present-text, .present-exit { padding: 0 12px; }
 
   /* 編集中のスマホ幅: スライドを最初の画面に出すため上の段を詰める。ボタンは隠さず、DOM 順(= フォーカス順)も変えない */
   .app.is-editor .sidebar { flex-direction: row; align-items: center; gap: 12px; padding: 6px 16px; }
