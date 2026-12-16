@@ -54,14 +54,37 @@
     if (!Number.isFinite(scene.width) || !Number.isFinite(scene.height)) return false;
     return scene.slides.every((sl) => sl && typeof sl === "object" && Array.isArray(sl.elements) && sl.elements.every(isValidElement));
   }
-  const ELEMENT_KINDS = ["text", "rect", "roundRect", "ellipse", "line"];
+  const ELEMENT_KINDS = ["text", "rect", "roundRect", "ellipse", "line", "image"];
   const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  /* 埋め込み画像の data URL。本体は空でなく 4 文字単位(= は末尾に 2 個まで)。
+     4 文字の繰り返しを正規表現の量指定子で書くと数 MB で RangeError になるため、長さは別に確かめる */
+  function isImageDataUrl(src) {
+    const head = /^data:image\/(?:png|jpeg|gif|webp);base64,/i.exec(src);
+    if (!head) return false;
+    const payload = src.slice(head[0].length);
+    return payload.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(payload);
+  }
+  /* 文字サイズ(pt)の上限。fitSize の縮小ループ(0.5 刻み)が有限回で終わる範囲に限る(app.js の MAX_FIT_SIZE と同じ) */
+  const MAX_FONT_SIZE = 1000;
+  /* fontSize は省略可。指定するなら有限で 0 < size <= MAX_FONT_SIZE(1e16 等は 0.5 引いても値が変わらず止まらない) */
+  const isValidFontSize = (v) => v === undefined || v === null || (Number.isFinite(v) && v > 0 && v <= MAX_FONT_SIZE);
   /* 描画(drawSlide)が読む形: kind・座標は必須、text の paragraphs[].runs[] は配列の中身まで */
   function isValidElement(el) {
     if (!isObj(el) || !ELEMENT_KINDS.includes(el.kind)) return false;
     if (!["x", "y", "w", "h"].every((k) => Number.isFinite(el[k]))) return false;
-    if (el.paragraphs === undefined || el.paragraphs === null) return true;
-    return Array.isArray(el.paragraphs) && el.paragraphs.every((p) => isObj(p) && Array.isArray(p.runs) && p.runs.every(isObj));
+    if (!isValidFontSize(el.fontSize)) return false;
+    // binding は content のパス("a.0.b")。数値・オブジェクト等はパス解決(split)で落ちるので拒否する
+    if (el.binding !== undefined && el.binding !== null && typeof el.binding !== "string") return false;
+    if (el.kind === "image") {
+      return typeof el.src === "string" && isImageDataUrl(el.src);
+    }
+    // text は描画(canvas_renderer.js の for..of)で文字列として回すので、あるなら文字列に限る(null・数値は拒否)
+    if (el.text !== undefined && typeof el.text !== "string") return false;
+    const hasParagraphs = el.paragraphs !== undefined && el.paragraphs !== null;
+    if (hasParagraphs && !(Array.isArray(el.paragraphs) && el.paragraphs.every((p) => isObj(p) && Array.isArray(p.runs) && p.runs.every((r) => isObj(r) && isValidFontSize(r.fontSize) && typeof r.text === "string")))) return false;
+    // 段落が無い(空配列含む)text 要素は el.text を 1 run として描くため、binding が無ければ文字列必須
+    if (el.kind === "text" && !el.binding && !(hasParagraphs && el.paragraphs.length) && typeof el.text !== "string") return false;
+    return true;
   }
   const INVALID_SCENE_MESSAGE = "プレビューの形式が正しくありません。";
 
@@ -146,8 +169,9 @@
       return { state: st, effects: [{ type: "templateApplied", templateId: pt.templateId, fallback }] };
     }
     const status = ev.error && ev.error.status;
-    if (status === 400 && same(pt.design, pt.wanted) && !isDefault(pt.wanted)) {
-      return templateRequest(s, pt.templateId, pt.wanted, { ...DEFAULT, animation: pt.wanted.animation });
+    const fallbackDesign = { ...DEFAULT, animation: pt.wanted.animation };
+    if (status === 400 && same(pt.design, pt.wanted) && !same(fallbackDesign, pt.design)) {
+      return templateRequest(s, pt.templateId, pt.wanted, fallbackDesign);
     }
     return {
       state: { ...s, pendingTemplate: null },
@@ -204,9 +228,42 @@
     };
   }
 
+  /* 3D テンプレの KPI 背景。stats スライドの画像の src だけを差し替え、差し替えられなければ何も変えず false。
+     scene API の image 要素には name が無いので、その場合は最初の image(背景)を対象にする。
+     元の slide / elements / 要素は書き換えず複製に差し替える(掴んでいる側の画像 URL は変わらない) */
+  const STATS_SLIDE_INDEX = 6;
+  const isPngDataUrl = (src) => typeof src === "string" && /^data:image\/png;base64,/i.test(src) && isImageDataUrl(src);
+  function applyStatsArtToScene(scene, slideIndex, src) {
+    const slide = scene && Array.isArray(scene.slides) ? scene.slides[slideIndex] : null;
+    if (!isPngDataUrl(src) || !slide || !Array.isArray(slide.elements)) return false;
+    const images = slide.elements.filter((el) => isObj(el) && el.kind === "image");
+    const art = images.find((el) => el.name === "deco:art3d") || images[0];
+    if (!art) return false;
+    if (art.src !== src) {   // 描画のたびに呼ばれるので、同じ画像なら複製しない
+      scene.slides[slideIndex] = { ...slide, elements: slide.elements.map((el) => (el === art ? { ...el, src } : el)) };
+    }
+    return true;
+  }
+
+  /* 後から差し替えの影響を受けない scene の写し(slides / elements / 各要素まで複製)。動画書き出し用 */
+  const snapshotScene = (scene) => ({
+    ...scene, slides: scene.slides.map((s) => ({ ...s, elements: s.elements.map((el) => ({ ...el })) })),
+  });
+
+  /* stats-art の古い応答を捨てる札。後の begin / cancel、またはテンプレートの切替で無効になる */
+  function createStatsArtTracker() {
+    let seq = 0;
+    return {
+      begin(templateId) { seq += 1; return { seq, templateId }; },
+      cancel() { seq += 1; },
+      isCurrent(ticket, templateId) { return !!ticket && ticket.seq === seq && ticket.templateId === templateId; },
+    };
+  }
+
   const api = {
-    DEFAULT, VARIANTS, DENSITIES, ANIMATIONS, INVALID_SCENE_MESSAGE,
+    DEFAULT, VARIANTS, DENSITIES, ANIMATIONS, INVALID_SCENE_MESSAGE, MAX_FONT_SIZE,
     normalize, same, isDefault, toContent, isValidScene, initial, isPending, reduce, view, createStore,
+    STATS_SLIDE_INDEX, isPngDataUrl, applyStatsArtToScene, snapshotScene, createStatsArtTracker,
   };
   root.DesignState = api;
   if (typeof module === "object" && module.exports) module.exports = api;

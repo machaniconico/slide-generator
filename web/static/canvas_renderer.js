@@ -190,12 +190,24 @@ function drawText(ctx, el, lines) {
 
 export async function createCanvasRenderer(scene, options) {
   const textBoxes = new Map();
+  const images = new Map();
   for (const slide of scene.slides) {
     for (const el of slide.elements) {
+      if (el.kind === "image" && !images.has(el.src)) {
+        const image = new Image();
+        image.src = el.src;
+        images.set(el.src, image);
+      }
       if (el.kind === "text") textBoxes.set(el, textRuns(el, options.textFor, options.fontFor));
     }
   }
-  await loadFonts(textBoxes);
+  // 壊れた画像が 1 枚あっても書き出し全体は止めない。デコードできなかった画像は描かない
+  const sources = Array.from(images.keys());
+  const [, decoded] = await Promise.all([
+    loadFonts(textBoxes),
+    Promise.allSettled(Array.from(images.values(), (image) => image.decode())),
+  ]);
+  decoded.forEach((result, i) => { if (result.status === "rejected") images.delete(sources[i]); });
   const measure = document.createElement("canvas").getContext("2d");
   const layouts = new Map();
   for (const [el, box] of textBoxes) layouts.set(el, layoutText(measure, el, box, options));
@@ -218,6 +230,10 @@ export async function createCanvasRenderer(scene, options) {
         ctx.translate(-cx, -cy);
       }
       if (el.kind === "text") drawText(ctx, el, layouts.get(el));
+      else if (el.kind === "image") {
+        const img = images.get(el.src);
+        if (img && img.complete && img.naturalWidth > 0) ctx.drawImage(img, el.x, el.y, el.w, el.h);
+      }
       else drawShape(ctx, el);
       ctx.restore();
     }

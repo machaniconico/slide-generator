@@ -1,7 +1,7 @@
 import { estWidth } from "./width_table.js";
 // anim_timeline.js は通常の <script>(index.html)がグローバル AnimTimeline に置く。node からも読める形のため ESM にしていない
 const { groupIds, slideMode, autoSchedule, clickSchedule, scheduleFor, runSchedule, SLIDE_FADE_MS } = globalThis.AnimTimeline;
-import { createPresenter } from "./present.js";
+import { createPresenter, createStageTilt } from "./present.js";
 import { createVideoExporter } from "./video_export.js";
 // design_state.js も通常の <script>(index.html)がグローバル DesignState に置く(node --test から require するため)
 const DS = globalThis.DesignState;
@@ -11,7 +11,7 @@ const SVGNS = "http://www.w3.org/2000/svg";
 const DRAFT_KEY = "slide-studio-draft-v1";   // 旧形式(移行元。読むだけで書かない・消さない)
 const MAX_JSON_BYTES = 900 * 1024;
 const charCount = (value) => Array.from(value).length;
-const CAT_LABEL = { all: "すべて", business: "ビジネス", minimal: "シンプル", creative: "クリエイティブ" };
+const CAT_LABEL = { all: "すべて", business: "ビジネス", minimal: "シンプル", creative: "クリエイティブ", "3d": "3D・立体" };
 
 const state = {
   templates: [], sample: null, styles: [], colors: [], fontStyles: [], fontRoles: {}, fontsReady: new Set(),
@@ -32,8 +32,21 @@ function toast(msg, isError) {
   setTimeout(() => el.remove(), 4200);
 }
 
+/* ---------- icons(飾りのインライン SVG。名前はボタンの文字が持つ) ---------- */
+const ICON_ARROW = "M5 12h14M13 6l6 6-6 6";
+function icon(d) {
+  const svg = document.createElementNS(SVGNS, "svg");
+  for (const [k, v] of Object.entries({ class: "icon", width: "16", height: "16", viewBox: "0 0 24 24", "aria-hidden": "true",
+    focusable: "false", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round" })) svg.setAttribute(k, v);
+  const path = document.createElementNS(SVGNS, "path");
+  path.setAttribute("d", d);
+  svg.appendChild(path);
+  return svg;
+}
+
 /* ---------- path access ---------- */
 function getPath(obj, path) {
+  if (typeof path !== "string") return "";   // 不正な binding(数値など)で描画を止めない
   let cur = obj;
   for (const part of path.split(".")) {
     if (/^\d+$/.test(part)) {
@@ -49,6 +62,7 @@ function getPath(obj, path) {
 }
 
 function setPath(obj, path, value) {
+  if (typeof path !== "string") return false;
   let cur = obj;
   const parts = path.split(".");
   for (let k = 0; k < parts.length - 1; k++) {
@@ -477,6 +491,7 @@ function markDirty() {
 function showView(name) {
   if (name !== "editor") {
     cancelTemplateSelect();
+    editorTilt.reset();
   }
   for (const v of ["gallery", "editor", "drafts"]) {
     $("#view-" + v).classList.toggle("hidden", v !== name);
@@ -487,14 +502,24 @@ function showView(name) {
     if (active) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
+  $(".app").classList.toggle("is-editor", name === "editor");
   $("#crumb-top").textContent = name === "editor" ? "編集" : name === "drafts" ? "下書き" : "テンプレート";
+  updateCrumbMeta(name);
   if (name === "drafts") renderDrafts();
   window.scrollTo(0, 0);
 }
 
+/* パンくずの 2 段目: 一覧の件数 / 編集中のテンプレート名 / 下書きの保存先 */
+function updateCrumbMeta(view) {
+  const el = $(".crumb-meta");
+  if (!el) return;
+  el.textContent = view === "editor" ? templateName(state.templateId)
+    : view === "drafts" ? "このブラウザ" : "全" + state.templates.length + "種";
+}
+
 /* ---------- gallery ---------- */
 function counts() {
-  const c = { all: state.templates.length, business: 0, minimal: 0, creative: 0 };
+  const c = { all: state.templates.length, business: 0, minimal: 0, creative: 0, "3d": 0 };
   for (const t of state.templates) if (c[t.category] != null) c[t.category]++;
   return c;
 }
@@ -503,7 +528,7 @@ function renderPills() {
   const c = counts();
   const box = $("#pills");
   box.textContent = "";
-  for (const key of ["all", "business", "minimal", "creative"]) {
+  for (const key of Object.keys(CAT_LABEL)) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "pill" + (state.filter.cat === key ? " is-active" : "");
@@ -547,6 +572,14 @@ function renderCards() {
       thumb.appendChild(fb);
     });
     thumb.appendChild(img);
+    if (t.category === "3d") {
+      const tag = document.createElement("span");
+      tag.className = "tag-3d";
+      tag.textContent = "3D";
+      thumb.appendChild(tag);
+    }
+    const head = document.createElement("span");
+    head.className = "card-head";
     const id = document.createElement("span");
     id.className = "card-id";
     id.textContent = "TEMPLATE " + t.id.split("_")[0];
@@ -565,9 +598,9 @@ function renderCards() {
     meta.appendChild(cat); meta.appendChild(pages);
     const use = document.createElement("span");
     use.className = "card-use";
-    use.textContent = "このテンプレートを使う →";
-    card.appendChild(thumb); card.appendChild(id); card.appendChild(name);
-    card.appendChild(desc); card.appendChild(meta); card.appendChild(use);
+    use.append("このテンプレートを使う", icon(ICON_ARROW));
+    head.append(name, id);
+    card.append(thumb, head, desc, meta, use);
     card.setAttribute("aria-label", t.name + "を使う");
     card.addEventListener("click", () => selectTemplate(t.id));
     box.appendChild(card);
@@ -620,10 +653,22 @@ function sceneUrl(id, d) {
 /* 動きは scene の slides に影響しないので、キーに含めない(要求には付けて design.animation を返してもらう) */
 function sceneKey(id, d) { return sceneUrl(id, { ...d, animation: DESIGN_DEFAULT.animation }); }
 
-async function ensureScene(id, design) {
-  const d = design;
-  const key = sceneKey(id, d);
-  if (state.scenes.has(key)) return state.scenes.get(key);
+/* 同じキーの取得中の要求(key → Promise)。先読みと書き出しが並んでも取得は 1 本にし、
+   後着の応答がキャッシュの scene を差し替えて KPI 画像の反映先が分かれるのを防ぐ */
+const sceneInflight = new Map();
+
+function ensureScene(id, design) {
+  const key = sceneKey(id, design);
+  if (state.scenes.has(key)) return Promise.resolve(state.scenes.get(key));
+  if (sceneInflight.has(key)) return sceneInflight.get(key);
+  const p = fetchScene(id, design, key);
+  sceneInflight.set(key, p);
+  const done = () => { if (sceneInflight.get(key) === p) sceneInflight.delete(key); };
+  p.then(done, done);
+  return p;
+}
+
+async function fetchScene(id, d, key) {
   const res = await fetch(sceneUrl(id, d));
   if (!res.ok) {
     let data = null;
@@ -656,6 +701,118 @@ function templateName(id) {
   return t ? t.name : id || "";
 }
 
+const isArt3d = (id) => state.templates.some((t) => t.id === id && t.art3d === true);
+
+/* ---------- 3D テンプレの KPI 背景(stats-art) ----------
+   scene API の背景はテンプレート既定の数値で描かれているので、入力中の数値で作り直して画像だけ差し替える。
+   きっかけは個々の操作ではなく描画のたびに呼ぶ syncStatsArt()。(テンプレート・配色/差し色/密度・数値)の組が変わった時だけ要求する。 */
+const STATS_ART_DELAY_MS = 250;
+const STATS_ART_CACHE_MAX = 16;
+const statsArtTracker = DS.createStatsArtTracker();
+const statsArtCache = new Map();   // 組 → PNG data URL
+let statsArtPending = "";          // 待機中・要求中の組(要求が終われば成否を問わず空に戻し、失敗した組も次の同期で再要求する)
+let statsArtTimer = null, statsArtAbort = null;
+let statsArtQueued = null;         // 待機中(タイマー待ち)の要求 {key, templateId, body}
+let statsArtRunning = null;        // 要求中の Promise(成否を問わず解決し、reject しない)
+const STATS_ART_FLUSH_TIMEOUT_MS = 15000;
+
+function cancelStatsArt() {
+  clearTimeout(statsArtTimer);
+  statsArtTimer = null;
+  statsArtQueued = null;
+  if (statsArtAbort) statsArtAbort.abort();
+  statsArtAbort = null;
+  statsArtPending = "";
+  statsArtTracker.cancel();
+}
+
+function syncStatsArt() {
+  const templateId = state.templateId;
+  if (!state.content || !isArt3d(templateId)) { cancelStatsArt(); return; }
+  const design = designStore.state.committed;
+  const stats = [0, 1, 2].map((i) => [0, 1].map((j) => getPath(state.content, "sections.1.slides.1.stats." + i + "." + j)));
+  const key = JSON.stringify([templateId, design.variant, design.accent, design.density, stats]);
+  const src = statsArtCache.get(key);
+  if (src) {
+    cancelStatsArt();
+    DS.applyStatsArtToScene(state.scenes.get(sceneKey(templateId, design)), DS.STATS_SLIDE_INDEX, src);
+    return;
+  }
+  if (key === statsArtPending) return;
+  cancelStatsArt();
+  statsArtPending = key;
+  statsArtQueued = { key, templateId, body: { stats, design } };
+  statsArtTimer = setTimeout(startStatsArt, STATS_ART_DELAY_MS);
+}
+
+/* 待機中の要求を今すぐ送る(タイマー満了時と flushStatsArt から) */
+function startStatsArt() {
+  const q = statsArtQueued;
+  clearTimeout(statsArtTimer);
+  statsArtTimer = null;
+  statsArtQueued = null;
+  if (!q) return statsArtRunning || Promise.resolve();
+  const p = requestStatsArt(q.key, q.templateId, q.body);
+  statsArtRunning = p;
+  const done = () => { if (statsArtRunning === p) statsArtRunning = null; };
+  p.then(done, done);
+  return p;
+}
+
+/* 動画書き出し用: 最新の(テンプレート・配色・数値)の KPI 画像を scene に反映し終えるまで待つ。
+   デバウンス中なら即送信、要求中ならその応答を待つ。非 3D・失敗・時間切れでも reject せず解決する(書き出しは止めない) */
+async function flushStatsArt() {
+  let timer = null;
+  try {
+    syncStatsArt();                  // 最新の組に合わせる(キャッシュ済みならここで scene に差し替わる)
+    if (statsArtQueued) startStatsArt();
+    const expired = new Promise((resolve) => { timer = setTimeout(() => resolve(true), STATS_ART_FLUSH_TIMEOUT_MS); });
+    let running;
+    // 取り消された古い要求を待っていた場合は、後を継いだ要求も待つ
+    while ((running = statsArtRunning)) {
+      if (await Promise.race([running.then(() => false, () => false), expired])) {
+        console.warn("3D KPI プレビューの更新を待たずに書き出します(時間切れ)");
+        return;
+      }
+      if (statsArtRunning === running) statsArtRunning = null;
+    }
+  } catch (err) {
+    console.warn("3D KPI プレビューを更新できませんでした", err);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* 失敗(通信・400 など)は画面に出さず、今のプレビューを残す */
+async function requestStatsArt(key, templateId, body) {
+  const ticket = statsArtTracker.begin(templateId);
+  const abort = statsArtAbort = new AbortController();
+  try {
+    const { res, data } = await postJson("/api/templates/" + encodeURIComponent(templateId) + "/stats-art", body, abort.signal);
+    if (!statsArtTracker.isCurrent(ticket, state.templateId)) return;
+    if (!res.ok || !data || !DS.isPngDataUrl(data.src)) { console.warn("3D KPI プレビューを更新できませんでした(HTTP " + res.status + ")"); return; }
+    if (statsArtCache.size >= STATS_ART_CACHE_MAX) statsArtCache.delete(statsArtCache.keys().next().value);
+    statsArtCache.set(key, data.src);
+    showStatsArt();
+  } catch (err) {
+    if (err.name !== "AbortError") console.warn("3D KPI プレビューを更新できませんでした", err);
+  } finally {
+    // 取り消されて後の要求に替わっていたら、後の要求の待機状態には触らない
+    if (statsArtAbort === abort) { statsArtAbort = null; statsArtPending = ""; }
+  }
+}
+
+/* 届いた画像を今の画面へ。配色などの確定待ちの間は描き直さない(確定時の描画で反映される) */
+function showStatsArt() {
+  syncStatsArt();
+  if (DS.isPending(designStore.state)) return;
+  updateRailThumbs();
+  if (state.activeSlide === DS.STATS_SLIDE_INDEX) renderPreview();
+  if (presenter && presenter.isOpen() && $("#present-stage").dataset.slide === String(DS.STATS_SLIDE_INDEX)) refreshPresent();
+}
+
+const editorTilt = createStageTilt($(".canvas-wrap"));
+
 function renderEditor() {
   $("#editor-title").textContent = templateName(state.templateId);
   updateEditorSubtitle();
@@ -670,20 +827,33 @@ function renderEditor() {
 
 function renderRail() {
   const rail = $("#page-rail");
+  const keepTop = rail.scrollTop, keepLeft = rail.scrollLeft;   // 作り直しで一覧の位置が先頭に戻らないようにする
   rail.textContent = "";
+  syncStatsArt();
   const scene = currentScene();
   for (let i = 0; i < 10; i++) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "rail-btn" + (i === state.activeSlide ? " is-active" : "");
-    if (i === state.activeSlide) b.setAttribute("aria-current", "step");
+    if (i === state.activeSlide) b.setAttribute("aria-current", "true");
+    const thumb = document.createElement("span");
+    thumb.className = "rail-thumb";
+    thumb.setAttribute("aria-hidden", "true");
+    const svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("focusable", "false");
+    drawThumb(svg, scene, i);
+    thumb.appendChild(svg);
+    const cap = document.createElement("span");
+    cap.className = "rail-cap";
     const num = document.createElement("span");
     num.className = "rail-num";
-    num.textContent = (i + 1) + " / 10";
+    num.textContent = String(i + 1).padStart(2, "0");
     const label = document.createElement("span");
+    label.className = "rail-title";
     const title = scene && scene.slides[i] ? scene.slides[i].title : "";
     label.textContent = title || ("ページ" + (i + 1));
-    b.appendChild(num); b.appendChild(label);
+    cap.append(num, label);
+    b.append(thumb, cap);
     b.addEventListener("click", () => {
       state.activeSlide = i;
       renderRail(); renderFields(); renderPreview(); markDirty();
@@ -691,13 +861,80 @@ function renderRail() {
     });
     rail.appendChild(b);
   }
+  rail.scrollTop = keepTop; rail.scrollLeft = keepLeft;
   const active = rail.children[state.activeSlide];
   if (active && rail.scrollWidth > rail.clientWidth) {
     rail.scrollLeft += active.getBoundingClientRect().left - rail.getBoundingClientRect().left - (rail.clientWidth - active.offsetWidth) / 2;
   }
-  const scene2 = scene;
-  const title = scene2 && scene2.slides[state.activeSlide] ? scene2.slides[state.activeSlide].title : "";
+  if (active && rail.scrollHeight > rail.clientHeight) {      // 縦並び: 選択中が隠れた時だけ一覧内をずらす(ページは動かさない)
+    const box = rail.getBoundingClientRect(), item = active.getBoundingClientRect();
+    if (item.top < box.top + 4) rail.scrollTop -= box.top + 4 - item.top;
+    else if (item.bottom > box.bottom - 4) rail.scrollTop += item.bottom - box.bottom + 4;
+  }
+  const title = scene && scene.slides[state.activeSlide] ? scene.slides[state.activeSlide].title : "";
   $("#slide-counter").textContent = (state.activeSlide + 1) + " / 10 ・ " + title;
+}
+
+/* 入力中はボタンを作り直さず、サムネイルの中身だけを描き直す */
+function updateRailThumbs() {
+  syncStatsArt();
+  const scene = currentScene();
+  document.querySelectorAll("#page-rail .rail-thumb svg").forEach((svg, i) => drawThumb(svg, scene, i));
+}
+
+/* ページ一覧用の簡易描画: 背景・図形・画像はプレビューと同じ。小さい文字は横棒にする(foreignObject と文字計測を使わない) */
+const THUMB_TEXT_MIN = 28;
+const THUMB_TEXT_CAP = 240;   // サムネイルに使う文字数の上限(UTF-16 単位)。大量の結合文字が来ても描画時間を一定に保つ
+function drawThumb(svg, scene, index) {
+  while (svg.firstChild) svg.firstChild.remove();
+  const slide = scene && scene.slides[index];
+  if (!slide) return;
+  svg.setAttribute("viewBox", "0 0 " + scene.width + " " + scene.height);
+  const add = (tag, attrs) => {
+    const node = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    svg.appendChild(node);
+    return node;
+  };
+  add("rect", { x: 0, y: 0, width: scene.width, height: scene.height, fill: escColor(slide.background) || "#ffffff" });
+  for (const el of slide.elements) {
+    if (el.kind !== "text") { svg.appendChild(shapeNode(el)); continue; }
+    if (el.fill) add("rect", { x: el.x, y: el.y, width: el.w, height: el.h, fill: escColor(el.fill) || "none" });
+    const paras = el.paragraphs && el.paragraphs.length ? el.paragraphs : null;
+    const source = el.binding ? getPath(state.content, el.binding)
+      : paras ? paras.map((p) => p.runs.map((r) => r.text).join("")).join("\n") : String(el.text || "");
+    const value = source.slice(0, THUMB_TEXT_CAP).replace(/[\uD800-\uDBFF]$/, "");   // 切れ端の上位サロゲートは捨てる
+    if (!value.trim()) continue;
+    const m = el.margins || { l: 2, r: 2, t: 1, b: 1 };
+    const width = Math.max(el.w - m.l - m.r, 10);
+    const size = fitSize(width, Math.max(el.h - m.t - m.b, 10), value, el.fontSize || 18, 1.25);
+    const align = el.binding || !paras ? el.align : paras[0].align;
+    const fill = escColor(!el.binding && paras && paras[0].runs[0] && paras[0].runs[0].color) || escColor(el.color) || "#222222";
+    const lines = [];
+    for (const raw of value.split("\n")) {
+      let line = "", lineWidth = 0;   // estWidth は文字ごとの和なので、行全体を測り直さず足していく
+      for (const ch of raw) {
+        const chWidth = estWidth(ch, size);
+        if (line && lineWidth + chWidth > width) { lines.push(line); line = ""; lineWidth = 0; }
+        line += ch;
+        lineWidth += chWidth;
+      }
+      lines.push(line);
+    }
+    const max = Math.max(1, Math.floor((el.h - m.t) / (size * 1.25)));
+    lines.slice(0, max).forEach((line, k) => {
+      const w = Math.min(estWidth(line, size), width);
+      if (!w) return;
+      const x = el.x + m.l + (align === "center" ? (width - w) / 2 : align === "right" ? width - w : 0);
+      const y = el.y + m.t + k * size * 1.25;
+      if (size >= THUMB_TEXT_MIN) {
+        const text = add("text", { x, y: y + size, "font-size": size, "font-weight": 700, fill, textLength: w, lengthAdjust: "spacingAndGlyphs" });
+        text.textContent = line;
+      } else {
+        add("rect", { x, y: y + size * 0.3, width: w, height: size * 0.6, rx: size * 0.2, fill, opacity: 0.5 });
+      }
+    });
+  }
 }
 
 function renderFields() {
@@ -735,7 +972,9 @@ function renderFields() {
       hint.textContent = f.max ? "上限" + f.max + "文字" : f.rec ? "目安" + f.rec + "文字" : "";
       const counter = document.createElement("span");
       const updateCounter = () => {
-        counter.textContent = charCount(input.value) + (f.max ? " / " + f.max : f.rec ? " / " + f.rec : "");
+        const length = charCount(input.value);
+        counter.textContent = length + (f.max ? " / " + f.max : f.rec ? " / " + f.rec : "");
+        counter.className = "field-count" + (f.max && length > f.max ? " is-over" : f.rec && length > f.rec ? " is-warn" : "");
       };
       updateCounter();
       meta.appendChild(hint); meta.appendChild(counter);
@@ -783,10 +1022,14 @@ function renderFields() {
         markDirty();
         renderPreview();
         renderQuality();
+        updateRailThumbs();
       });
       updateError();
       updateWarn();
-      box.appendChild(label); box.appendChild(input); box.appendChild(meta); box.appendChild(warn); box.appendChild(err);
+      const head = document.createElement("div");
+      head.className = "field-head";
+      head.append(label, meta);
+      box.append(head, input, warn, err);
       wrap.appendChild(box);
     }
     form.appendChild(wrap);
@@ -1215,8 +1458,10 @@ function bindDesignPanel() {
 
 const MIN_FIT_SIZE = 10;  // 生成側の下限(10pt)と揃える。下限は min(10pt, 密度適用後の元サイズ)。scene は pt 座標なので 1pt = 1 単位
 
+const MAX_FIT_SIZE = 1000;  // design_state.js の isValidElement と同じ上限。巨大値で s -= 0.5 が進まず止まらなくなるのを防ぐ
+
 function fitSize(boxW, boxH, text, base, lh) {
-  let size = base || 18;
+  const size = Number.isFinite(base) && base > 0 ? Math.min(Math.max(base, 1), MAX_FIT_SIZE) : 18;
   const w = Math.max(boxW, 10), h = Math.max(boxH, 10);
   for (let s = size; s > MIN_FIT_SIZE; s -= 0.5) {
     const lines = text.split("\n").reduce((n, line) =>
@@ -1234,7 +1479,16 @@ async function videoSource() {
   const content = structuredClone(state.content);
   const design = designOf(content);
   return {
-    templateId: state.templateId, design, loadScene: ensureScene,
+    templateId: state.templateId, design,
+    // 待機中・要求中の KPI 画像を先に反映してから写しを取る(数値と 3D ゲージを揃える)。
+    // 書き出し中に KPI 画像が届いても、事前ロードした画像と食い違わないよう写しを渡す
+    loadScene: async (id, d) => {
+      const scene = await ensureScene(id, d);
+      await flushStatsArt();
+      // 待つ間にキャッシュが別の scene へ替わっていたら、KPI 画像を反映した最新の方を写す
+      const latest = state.scenes.get(sceneKey(id, d)) || scene;
+      return DS.snapshotScene(latest);
+    },
     title: [content.title_top, content.title_mid, content.title_bottom].filter(Boolean).join(" "),
     textFor: (binding) => getPath(content, binding),
     fontFor: (el) => previewFont(el, content.style || null),
@@ -1246,6 +1500,8 @@ function renderPreview() {
   ensureStyleFonts();
   const svg = $("#canvas");
   while (svg.firstChild) svg.firstChild.remove();
+  syncStatsArt();
+  editorTilt.setEnabled(isArt3d(state.templateId));
   const scene = currentScene();
   if (scene && state.content) drawSlide(svg, scene, state.activeSlide);
   syncQualitySummary(qualityItems());
@@ -1263,15 +1519,6 @@ function drawSlide(svg, scene, slideIndex) {
   bg.setAttribute("fill", escColor(slide.background) || "#ffffff");
   svg.appendChild(bg);
   for (const el of slide.elements) {
-    if (el.kind === "line") {
-      const ln = document.createElementNS(SVGNS, "line");
-      ln.setAttribute("x1", el.x); ln.setAttribute("y1", el.y);
-      ln.setAttribute("x2", el.x + el.w); ln.setAttribute("y2", el.y + el.h);
-      ln.setAttribute("stroke", escColor(el.line) || "#999999");
-      ln.setAttribute("stroke-width", el.lineWidth || 1.5);
-      svg.appendChild(ln);
-      continue;
-    }
     if (el.kind === "text") {
       const value = el.binding ? getPath(state.content, el.binding) : el.text;
       const g = document.createElementNS(SVGNS, "g");
@@ -1363,25 +1610,44 @@ function drawSlide(svg, scene, slideIndex) {
       }
       continue;
     }
-    let node;
-    if (el.kind === "ellipse") {
-      node = document.createElementNS(SVGNS, "ellipse");
-      node.setAttribute("cx", el.x + el.w / 2); node.setAttribute("cy", el.y + el.h / 2);
-      node.setAttribute("rx", el.w / 2); node.setAttribute("ry", el.h / 2);
-    } else {
-      node = document.createElementNS(SVGNS, "rect");
-      node.setAttribute("x", el.x); node.setAttribute("y", el.y);
-      node.setAttribute("width", Math.max(el.w, 0.5)); node.setAttribute("height", Math.max(el.h, 0.5));
-      if (el.kind === "roundRect") { node.setAttribute("rx", "10"); node.setAttribute("ry", "10"); }
-    }
-    node.setAttribute("fill", escColor(el.fill) || "none");
-    if (el.line) {
-      node.setAttribute("stroke", escColor(el.line));
-      node.setAttribute("stroke-width", el.lineWidth || 1);
-    }
-    if (el.rotation) node.setAttribute("transform", "rotate(" + el.rotation + " " + (el.x + el.w / 2) + " " + (el.y + el.h / 2) + ")");
-    svg.appendChild(node);
+    svg.appendChild(shapeNode(el));
   }
+}
+
+/* 文字以外の要素(線・画像・楕円・矩形) */
+function shapeNode(el) {
+  if (el.kind === "line") {
+    const ln = document.createElementNS(SVGNS, "line");
+    ln.setAttribute("x1", el.x); ln.setAttribute("y1", el.y);
+    ln.setAttribute("x2", el.x + el.w); ln.setAttribute("y2", el.y + el.h);
+    ln.setAttribute("stroke", escColor(el.line) || "#999999");
+    ln.setAttribute("stroke-width", el.lineWidth || 1.5);
+    return ln;
+  }
+  let node;
+  if (el.kind === "image") {
+    node = document.createElementNS(SVGNS, "image");
+    node.setAttribute("href", el.src);
+    node.setAttribute("x", el.x); node.setAttribute("y", el.y);
+    node.setAttribute("width", el.w); node.setAttribute("height", el.h);
+    node.setAttribute("preserveAspectRatio", "none");
+  } else if (el.kind === "ellipse") {
+    node = document.createElementNS(SVGNS, "ellipse");
+    node.setAttribute("cx", el.x + el.w / 2); node.setAttribute("cy", el.y + el.h / 2);
+    node.setAttribute("rx", el.w / 2); node.setAttribute("ry", el.h / 2);
+  } else {
+    node = document.createElementNS(SVGNS, "rect");
+    node.setAttribute("x", el.x); node.setAttribute("y", el.y);
+    node.setAttribute("width", Math.max(el.w, 0.5)); node.setAttribute("height", Math.max(el.h, 0.5));
+    if (el.kind === "roundRect") { node.setAttribute("rx", "10"); node.setAttribute("ry", "10"); }
+  }
+  node.setAttribute("fill", escColor(el.fill) || "none");
+  if (el.line) {
+    node.setAttribute("stroke", escColor(el.line));
+    node.setAttribute("stroke-width", el.lineWidth || 1);
+  }
+  if (el.rotation) node.setAttribute("transform", "rotate(" + el.rotation + " " + (el.x + el.w / 2) + " " + (el.y + el.h / 2) + ")");
+  return node;
 }
 
 /* ---------- drafts view ---------- */
@@ -1479,11 +1745,12 @@ function renderDrafts() {
 }
 
 /* ---------- import / export ---------- */
-async function postJson(url, body) {
+async function postJson(url, body, signal) {
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   let data = null;
   let parseFailed = false;
@@ -1702,7 +1969,7 @@ function renderStarters() {
     const desc = document.createElement("span");
     desc.className = "starter-desc";
     desc.textContent = s.description;
-    b.appendChild(name); b.appendChild(desc);
+    b.append(name, desc, icon(ICON_ARROW));
     b.setAttribute("aria-label", s.name + "の記入例で始める：" + s.description);
     b.addEventListener("click", () => openStarter(s.id));
     box.appendChild(b);
@@ -2050,7 +2317,7 @@ async function init() {
       if (!scene) { toast("プレビューを読み込めていません。少し待ってからもう一度お試しください。", true); return; }
       presentScene = sceneForPresent(scene);
       ensureStyleFonts();
-      presenter.open(presentScene, designStore.state.committed.animation, 0, opener);
+      presenter.open(presentScene, designStore.state.committed.animation, 0, opener, isArt3d(state.templateId));
     } finally { presentStarting = false; }
   });
   $("#video-export").addEventListener("click", createVideoExporter({
@@ -2118,8 +2385,9 @@ async function init() {
     const problems = lengthErrors();
     if (problems.length) { showValidation(problems); return; }
     $("#validation-summary").classList.add("hidden");
+    const label = btn.querySelector(".btn-label");
     btn.disabled = true;
-    btn.textContent = "書き出し中…";
+    label.textContent = "書き出し中…";
     try {
       // 応答待ちの design は確定を待ち、確定済み(失敗なら巻き戻し後)の設定で書き出す
       await settleDesign();
@@ -2144,7 +2412,7 @@ async function init() {
       toast(NETWORK_ERROR_MESSAGE, true);
     } finally {
       btn.disabled = false;
-      btn.textContent = "PPTXを書き出す";
+      label.textContent = "PPTXを書き出す";
     }
   });
 
@@ -2188,8 +2456,7 @@ async function init() {
     state.colors = data.colors || [];
     state.fontStyles = data.font_styles || [];
     state.fontRoles = data.font_roles || {};
-    const crumb = document.querySelector(".crumb-meta");
-    if (crumb) crumb.textContent = state.templates.length + " templates";
+    updateCrumbMeta("gallery");
     $("#gallery-loading").classList.add("hidden");
     state.content = structuredClone(state.sample);
     designStore.dispatch({ type: "load", templateId: null, design: designOf(state.content) });

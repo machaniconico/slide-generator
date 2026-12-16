@@ -3,12 +3,78 @@
 const { groupIds, slideMode, slideTransition, autoSchedule, clickSchedule, scheduleFor, runSchedule } = globalThis.AnimTimeline;
 
 const SVGNS = "http://www.w3.org/2000/svg";
+const EASE = "cubic-bezier(.23,1,.32,1)";
+
+/* 3D テンプレ用のマイクロチルトと光沢(エディタと発表で共通)。host 上のポインター位置を target の CSS 変数にするだけで、
+   見た目は styles.css が持つ。無効の間はリスナーを付けない。ignore に当たる要素の上では傾けない。 */
+const TILT_MAX_DEG = 2.2;
+const TILT_PROPS = ["--tilt-x", "--tilt-y", "--sheen-x", "--sheen-y"];
+
+export function createStageTilt(host, { target = host, ignore = null } = {}) {
+  const query = (q) => (window.matchMedia ? window.matchMedia(q) : null);
+  const reducedQuery = query("(prefers-reduced-motion: reduce)");
+  const fineQuery = query("(pointer: fine)");
+  let enabled = false, tilted = false, frame = 0, point = null;
+
+  const blocked = () => {
+    const selection = document.getSelection ? document.getSelection() : null;
+    return Boolean(reducedQuery && reducedQuery.matches) || !(fineQuery && fineQuery.matches) || Boolean(selection && String(selection));
+  };
+
+  function reset() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    if (!tilted) return;
+    tilted = false;
+    target.removeAttribute("data-tilting");
+    for (const name of TILT_PROPS) target.style.removeProperty(name);
+  }
+
+  function paint() {
+    frame = 0;
+    const rect = host.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const ratio = (v) => Math.min(Math.max(v, 0), 1);
+    const x = ratio((point.x - rect.left) / rect.width), y = ratio((point.y - rect.top) / rect.height);
+    const round = (v) => Math.round(v * 100) / 100;
+    const values = [round((0.5 - y) * 2 * TILT_MAX_DEG) + "deg", round((x - 0.5) * 2 * TILT_MAX_DEG) + "deg", round(x * 100) + "%", round(y * 100) + "%"];
+    TILT_PROPS.forEach((name, i) => target.style.setProperty(name, values[i]));
+    target.setAttribute("data-tilting", "true");
+    tilted = true;
+  }
+
+  function onMove(e) {
+    const ignored = ignore && e.target && e.target.closest && e.target.closest(ignore);
+    if (e.pointerType === "touch" || e.buttons || ignored || blocked()) { reset(); return; }
+    point = { x: e.clientX, y: e.clientY };
+    if (!frame) frame = requestAnimationFrame(paint);
+  }
+
+  const onSelection = () => { if (blocked()) reset(); };
+  const hostEvents = { pointermove: onMove, pointerdown: reset, pointerleave: reset, pointercancel: reset };
+
+  function setEnabled(on) {
+    if (Boolean(on) === enabled) return;
+    enabled = Boolean(on);
+    const method = enabled ? "addEventListener" : "removeEventListener";
+    for (const [type, fn] of Object.entries(hostEvents)) host[method](type, fn);
+    document[method]("selectionchange", onSelection);
+    if (window[method]) window[method]("blur", reset);
+    if (reducedQuery && reducedQuery[method]) reducedQuery[method]("change", reset);
+    if (enabled) target.setAttribute("data-art3d", "true");
+    else { reset(); target.removeAttribute("data-art3d"); }
+  }
+
+  return { setEnabled, reset };
+}
 
 export function createPresenter({ stage, drawSlide, onClose }) {
   const viewport = stage.querySelector("#present-viewport");
   const counter = stage.querySelector("#present-counter");
+  const progress = stage.querySelector("#present-progress");
   let S = null;              // 開いている間だけ持つ状態
   let idleTimer = null;
+  const tilt = createStageTilt(stage, { target: viewport, ignore: ".present-bar" });
 
   const reducedQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   const reduced = () => Boolean(reducedQuery && reducedQuery.matches);
@@ -28,6 +94,7 @@ export function createPresenter({ stage, drawSlide, onClose }) {
     drawSlide(svg, i);
     svg.style.aspectRatio = S.scene.width + " / " + S.scene.height;
     svg.style.setProperty("--ratio", String(S.scene.width / S.scene.height));
+    layer.style.setProperty("--ratio", String(S.scene.width / S.scene.height));   // 光沢(layer::after)も同じ枠に重ねる
     const byGroup = new Map();
     svg.querySelectorAll("[data-anim]").forEach((el) => {
       const g = Number(el.getAttribute("data-anim"));
@@ -49,6 +116,27 @@ export function createPresenter({ stage, drawSlide, onClose }) {
 
   function updateCounter() {
     counter.textContent = (S.slide + 1) + " / " + S.count;
+    progress.style.transform = "scaleX(" + (S.slide + 1) / S.count + ")";
+  }
+
+  /* 切替の動き。奥行き(親の perspective)を少し使う。動きを減らす設定では不透明度だけにする */
+  function playTransition(layer, old, tr, dir) {
+    const timing = { duration: tr.duration, easing: EASE };
+    const d = dir >= 0 ? 1 : -1;
+    const rest = "translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg)";
+    if (reduced()) return [layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tr.duration, easing: "ease" })];
+    if (tr.type === "push-up") {
+      return [
+        layer.animate([{ transform: "translate3d(0, " + d * 100 + "%, -160px) rotateX(" + d * -6 + "deg) rotateY(0deg)" }, { transform: rest }], timing),
+        old.animate([{ transform: rest }, { transform: "translate3d(0, " + d * -100 + "%, -160px) rotateX(" + d * 6 + "deg) rotateY(0deg)" }], timing),
+      ];
+    }
+    return [
+      layer.animate([{ opacity: 0, transform: "translate3d(" + d * 4 + "%, 0, -90px) rotateX(0deg) rotateY(" + d * -5 + "deg)" },
+        { opacity: 1, transform: rest }], timing),
+      old.animate([{ opacity: 1, transform: rest },
+        { opacity: 0.35, transform: "translate3d(" + d * -3 + "%, 0, -120px) rotateX(0deg) rotateY(" + d * 4 + "deg)" }], timing),
+    ];
   }
 
   /* reveal: "none"=最初は全部隠す(click)/"auto"=自動で順に出す/"full"=全部出した状態 */
@@ -76,15 +164,8 @@ export function createPresenter({ stage, drawSlide, onClose }) {
     const tr = instant ? { type: "none", duration: 0 } : slideTransition(S.preset, Boolean(S.scene.slides[i].divider), reduced());
     stage.dataset.transition = tr.type;
     if (tr.type === "none") { old.remove(); return; }
-    const anims = [];
     layer.style.zIndex = "2";
-    if (tr.type === "push-up") {
-      const from = dir >= 0 ? "100%" : "-100%", to = dir >= 0 ? "-100%" : "100%";
-      anims.push(layer.animate([{ transform: "translateY(" + from + ")" }, { transform: "translateY(0)" }], { duration: tr.duration, easing: "cubic-bezier(.2,.7,.2,1)" }));
-      anims.push(old.animate([{ transform: "translateY(0)" }, { transform: "translateY(" + to + ")" }], { duration: tr.duration, easing: "cubic-bezier(.2,.7,.2,1)" }));
-    } else {
-      anims.push(layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tr.duration, easing: "ease" }));
-    }
+    const anims = playTransition(layer, old, tr, dir);
     let done = false;
     const finish = () => {
       if (done) return;
@@ -154,7 +235,12 @@ export function createPresenter({ stage, drawSlide, onClose }) {
   function wake() {
     stage.classList.remove("is-idle");
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => stage.classList.add("is-idle"), 2600);
+    // 操作が止まったら傾きも戻す(マウスを置いたまま話す間は、スライドを正面・原寸で見せる)
+    idleTimer = setTimeout(() => { stage.classList.add("is-idle"); tilt.reset(); }, 2600);
+  }
+
+  function onStageKeydown(e) {
+    if (e.key === "Tab") wake();
   }
 
   function onStageClick(e) {
@@ -167,7 +253,7 @@ export function createPresenter({ stage, drawSlide, onClose }) {
     if (S && S.fullscreen && !document.fullscreenElement) close();
   }
 
-  function open(scene, preset, start, opener) {
+  function open(scene, preset, start, opener, art3d) {
     if (S) return;
     S = { scene, preset, count: scene.slides.length, slide: 0, step: 0, layer: null, runs: [], finishTransition: null, fullscreen: false, opener };
     viewport.textContent = "";
@@ -181,7 +267,10 @@ export function createPresenter({ stage, drawSlide, onClose }) {
     document.addEventListener("keydown", onKey, true);
     stage.addEventListener("click", onStageClick);
     stage.addEventListener("mousemove", wake);
+    stage.addEventListener("focusin", wake);
+    stage.addEventListener("keydown", onStageKeydown);
     document.addEventListener("fullscreenchange", onFullscreenChange);
+    tilt.setEnabled(art3d);
     showSlide(Math.min(Math.max(start || 0, 0), S.count - 1), 0, "auto", 1, true);
     wake();
     stage.focus({ preventScroll: true });
@@ -202,9 +291,12 @@ export function createPresenter({ stage, drawSlide, onClose }) {
     const wasFs = S.fullscreen;
     S = null;
     clearTimeout(idleTimer);
+    tilt.setEnabled(false);
     document.removeEventListener("keydown", onKey, true);
     stage.removeEventListener("click", onStageClick);
     stage.removeEventListener("mousemove", wake);
+    stage.removeEventListener("focusin", wake);
+    stage.removeEventListener("keydown", onStageKeydown);
     document.removeEventListener("fullscreenchange", onFullscreenChange);
     stage.classList.add("hidden");
     stage.removeAttribute("role");

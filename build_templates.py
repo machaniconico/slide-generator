@@ -1,14 +1,15 @@
-"""Build 15 native Japanese PowerPoint templates (16:9, 13.333x7.5in).
+"""Build 20 native Japanese PowerPoint templates (16:9, 13.333x7.5in).
 
 Usage:
   python build_templates.py [--output-dir DIR]
 
-Writes 15 PPTX files + templates/catalog.json. Only overwrites its own
+Writes 20 PPTX files + templates/catalog.json. Only overwrites its own
 outputs; legacy decks are never touched.
 """
 
 import argparse
 import json
+from io import BytesIO
 import math
 import os
 
@@ -191,6 +192,36 @@ THEMES = [
          muted=(122, 74, 94), accent=(170, 44, 94), accent2=(236, 150, 178),
          card=(255, 255, 255), on_accent=(255, 255, 255),
          font_h=YG, cover=2, cards="asym", stats="grid", timeline="row", divider=2),
+    dict(id="16_isometric_studio", name="アイソメトリック スタジオ",
+         desc="白磁と青緑の立体建築。空間設計・製品紹介に。",
+         bg=(244, 249, 252), surface=(217, 233, 240), ink=(16, 41, 62),
+         muted=(57, 79, 100), accent=(0, 87, 123), accent2=(56, 189, 209),
+         card=(237, 246, 250), on_accent=(255, 255, 255), art3d=True,
+         font_h=YG, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="17_neon_prism_3d", name="ネオン プリズム 3D",
+         desc="黒曜石に輝く光のプリズム。技術発表やイベントに。",
+         bg=(6, 7, 25), surface=(20, 21, 48), ink=(244, 251, 255),
+         muted=(184, 199, 231), accent=(67, 246, 255), accent2=(255, 66, 203),
+         card=(16, 18, 41), on_accent=(0, 0, 0), art3d=True,
+         font_h=YG, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="18_aurora_glass", name="オーロラ グラス",
+         desc="深い藍とオーロラのガラス層。サービスやビジョンの紹介に。",
+         bg=(16, 15, 50), surface=(37, 35, 74), ink=(247, 248, 255),
+         muted=(202, 200, 238), accent=(112, 255, 207), accent2=(152, 98, 255),
+         card=(27, 28, 66), on_accent=(0, 0, 0), art3d=True,
+         font_h=YG, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="19_architect_blueprint", name="アーキテクト ブループリント",
+         desc="紺地に浮かぶ建築透視図。設計レビューや開発計画に。",
+         bg=(6, 30, 62), surface=(15, 52, 89), ink=(242, 250, 255),
+         muted=(189, 219, 245), accent=(135, 220, 255), accent2=(66, 155, 251),
+         card=(10, 42, 80), on_accent=(0, 0, 0), art3d=True,
+         font_h=YG, cover=3, cards="grid", stats="row", timeline="row", divider=0),
+    dict(id="20_kintsugi_depth", name="金継ぎ デプス",
+         desc="墨色と金の亀裂、明朝体。工芸・ブランドの物語に。",
+         bg=(23, 23, 24), surface=(44, 41, 40), ink=(255, 249, 237),
+         muted=(214, 203, 184), accent=(243, 198, 109), accent2=(176, 114, 54),
+         card=(36, 34, 34), on_accent=(0, 0, 0), art3d=True,
+         font_h=YM, cover=3, cards="grid", stats="row", timeline="row", divider=0),
 ]
 
 SLIDE_KINDS = ["cover", "agenda", "section", "overview", "section",
@@ -370,6 +401,14 @@ def _deco_new(sl, th, n, front=False):
 
     front=True draws only the pieces that must sit above the slide's own shapes."""
     tid = th["id"]
+    if th.get("art3d"):
+        if not front:
+            from visual_3d import render_slide_art
+
+            art = render_slide_art(th, n, SLIDE_KINDS[n])
+            picture = sl.shapes.add_picture(BytesIO(art), 0, 0, Inches(SLIDE_W), Inches(SLIDE_H))
+            picture.name = "deco:art3d"
+        return
     if front:
         if tid == "11_calm_clinic" and n == 0:
             _vline(sl, 10.4, 1.9, 1.8, th["accent"], 2.0, "deco:cross-v")
@@ -474,7 +513,9 @@ def b_cover(slide, th, S):
             for y in (2.0, 3.7, 5.4):
                 _hline(slide, 10.0, y, 1.7, th["accent"], 1, "deco:editorial-%s" % y)
     else:  # blocks + circles
-        if th["id"] == "04_botanical_sage":
+        if th.get("art3d"):
+            _hline(slide, 1, 0.95, 0.65, th["accent"], 3, "deco:rule")
+        elif th["id"] == "04_botanical_sage":
             _rect(slide, 9.0, 1.0, 3.1, 4.2, fill=th["surface"], oval=True, name="deco:leaf")
             _vline(slide, 10.55, 2.0, 3.8, th["accent2"], 1.5, "deco:stem")
         elif th["id"] == "06_bold_coral":
@@ -482,7 +523,8 @@ def b_cover(slide, th, S):
             _rect(slide, 9.8, 5.1, 2.5, 0.4, fill=th["accent2"], name="deco:shortbar")
         else:
             _rect(slide, 8.6, 1.0, 3.6, 3.6, fill=th["surface"], oval=True, name="deco:block")
-        _rect(slide, 0, 0, 2.2, 0.5, fill=th["accent"], name="deco:bar")
+        if not th.get("art3d"):
+            _rect(slide, 0, 0, 2.2, 0.5, fill=th["accent"], name="deco:bar")
         _tb(slide, 0.9, 1.2, 6.5, 1.2, S["title_top"], th, F, 54, th["ink"], True, PP_ALIGN.LEFT,
             path="title_top", role="title_top")
         _tb(slide, 0.9, 2.4, 6.5, 1.0, S["title_mid"], th, F, 44, th["accent"], True, PP_ALIGN.LEFT,
@@ -491,7 +533,7 @@ def b_cover(slide, th, S):
             path="title_bottom", role="title_bottom")
         _tb(slide, 0.9, 4.7, 7.0, 0.8, S["subtitle"], th, YG, 20, th["muted"], False, PP_ALIGN.LEFT,
             path="subtitle", role="subtitle")
-        if th["id"] != "06_bold_coral":
+        if not th.get("art3d") and th["id"] != "06_bold_coral":
             _rect(slide, 10.6, 4.2, 1.6, 1.6, fill=th["accent"], name="deco:dot", oval=True)
 
 
@@ -499,7 +541,7 @@ def b_agenda(slide, th, S):
     _bg(slide, th)
     secs = S["sections"]
     _label(slide, th, MARGIN, 0.85, 4.0, "AGENDA — 目次")
-    _tb(slide, MARGIN, 1.2, 11.9, 0.9, "内容のご案内", th, th["font_h"], 36, th["ink"], True, PP_ALIGN.LEFT, static="deco:agenda-title")
+    _tb(slide, MARGIN, 1.2, 8.9 if th.get("art3d") else 11.9, 0.9, "内容のご案内", th, th["font_h"], 36, th["ink"], True, PP_ALIGN.LEFT, static="deco:agenda-title")
     _hline(slide, MARGIN, 2.2, 11.9, th["accent"], 2.0, "deco:rule")
     xs = [MARGIN, 4.7, 8.7]
     for i in range(3):
@@ -520,14 +562,15 @@ def b_divider(slide, th, S, sec_idx):
     nmpath = "sections.%d.name" % sec_idx
     bpath = "sections.%d.slides.0.body" % sec_idx
     if mode == 0:
+        width = 6.8 if th.get("art3d") else 11.0
         _tb(slide, MARGIN, 1.4, 3.0, 0.5, sec["number"], th, YG, 22, th["accent"], True, PP_ALIGN.LEFT,
             path=npath, role="section_number")
-        _tb(slide, MARGIN, 1.9, 11.0, 1.3, sec["name"], th, th["font_h"], 48, th["ink"], True, PP_ALIGN.LEFT,
+        _tb(slide, MARGIN, 1.9, width, 1.3, sec["name"], th, th["font_h"], 48, th["ink"], True, PP_ALIGN.LEFT,
             path=nmpath, role="section_name")
-        _hline(slide, MARGIN, 3.4, 11.9, th["accent"], 2.5, "deco:rule")
-        _tb(slide, MARGIN, 3.8, 11.9, 0.7, S["subtitle"], th, YG, 20, th["muted"], False, PP_ALIGN.LEFT,
+        _hline(slide, MARGIN, 3.4, 6.8 if th.get("art3d") else 11.9, th["accent"], 2.5, "deco:rule")
+        _tb(slide, MARGIN, 3.8, 6.8 if th.get("art3d") else 11.9, 0.7, S["subtitle"], th, YG, 20, th["muted"], False, PP_ALIGN.LEFT,
             path="subtitle", role="subtitle")
-        _tb(slide, MARGIN, 4.7, 11.0, 1.2, sec["slides"][0].get("body", ""), th, YG, 20, th["ink"], False, PP_ALIGN.LEFT,
+        _tb(slide, MARGIN, 4.7, width, 1.2, sec["slides"][0].get("body", ""), th, YG, 20, th["ink"], False, PP_ALIGN.LEFT,
             path=bpath, role="body")
     elif mode == 1:
         _rect(slide, 0, 0, 4.6, 7.5, fill=th["accent2"], name="deco:panel")
@@ -568,18 +611,22 @@ def b_overview(slide, th, S):
     ov = S["sections"][0]["slides"][0]
     P = "sections.0.slides.0."
     _label(slide, th, MARGIN, 0.85, 5.0, "OVERVIEW — 概要")
-    if th["id"] in ("02_corporate_navy", "05_midnight_tech", "07_luxury_charcoal"):
+    if th.get("art3d") or th["id"] in ("02_corporate_navy", "05_midnight_tech", "07_luxury_charcoal"):
         _tb(slide, MARGIN, 1.2, 2.2, 0.7, ov["title_top"], th, th["font_h"], 36, th["accent"], True, PP_ALIGN.LEFT,
             path=P + "title_top", role="overview_title_top")
         _tb(slide, MARGIN, 1.9, 7.5, 1.1, ov["title_bottom"], th, th["font_h"], 44, th["ink"], True, PP_ALIGN.LEFT,
             path=P + "title_bottom", role="overview_title_bottom")
-        _tb(slide, MARGIN, 3.1, 7.5, 0.6, ov["subtitle"], th, YG, 20, th["accent"], False, PP_ALIGN.LEFT,
+        premium = bool(th.get("art3d"))
+        _tb(slide, MARGIN, 3.1, 7.5, 0.6, ov["subtitle"], th, YG, 20,
+            th["ink"] if premium else th["accent"], premium, PP_ALIGN.LEFT,
             path=P + "subtitle", role="overview_subtitle")
         _hline(slide, MARGIN, 3.8, 7.0, th["accent"], 2.0, "deco:rule")
         _tb(slide, MARGIN, 4.0, 7.0, 1.4, ov["detail"], th, YG, 18, th["ink"], False, PP_ALIGN.LEFT,
             path=P + "detail", role="detail")
         _tb(slide, MARGIN, 5.5, 7.0, 1.0, ov["body"], th, YG, 18, th["muted"], False, PP_ALIGN.LEFT,
             path=P + "body", role="body")
+        if th.get("art3d"):
+            return
         _rect(slide, 8.6, 1.2, 3.9, 5.0, fill=th["surface"], line=_ln(th), lw=1.0, name="deco:side")
         _tb(slide, 8.9, 1.6, 3.3, 2.5, "要点を\n整理して\n共有する", th, th["font_h"], 30, th["ink"], True, PP_ALIGN.LEFT, static="deco:sidecopy")
     else:
@@ -627,12 +674,13 @@ def b_cards(slide, th, S):
         _tb(slide, MARGIN, 1.95, 11.9, 0.6, cs["body"], th, YG, 18, th["muted"], False, PP_ALIGN.LEFT,
             path=P + "body", role="body")
         pos = [(MARGIN, 2.9), (6.75, 2.9), (MARGIN, 4.75), (6.75, 4.75)]
+        tick_width, inset = (0.08, 0.62) if th.get("art3d") else (0.5, 1.0)
         for i, (x, y) in enumerate(pos):
             _rect(slide, x, y, 5.88, 1.6, fill=th["card"], line=_ln(th), lw=1.0, name="deco:card%d" % i, round_=rnd)
-            _rect(slide, x + 0.3, y + 0.35, 0.5, 0.9, fill=th["accent"], name="deco:tick%d" % i)
-            _tb(slide, x + 1.0, y + 0.2, 4.6, 0.55, cards[i][0], th, YG, 20, th["ink"], True, PP_ALIGN.LEFT,
+            _rect(slide, x + 0.3, y + 0.35, tick_width, 0.9, fill=th["accent"], name="deco:tick%d" % i)
+            _tb(slide, x + inset, y + 0.2, 5.6 - inset, 0.55, cards[i][0], th, YG, 20, th["ink"], True, PP_ALIGN.LEFT,
                 path=P + "cards.%d.0" % i, role="card_title")
-            _tb(slide, x + 1.0, y + 0.75, 4.6, 0.65, cards[i][1], th, YG, 18, th["muted"], False, PP_ALIGN.LEFT,
+            _tb(slide, x + inset, y + 0.75, 5.6 - inset, 0.65, cards[i][1], th, YG, 18, th["muted"], False, PP_ALIGN.LEFT,
                 path=P + "cards.%d.1" % i, role="card_desc")
     elif fam == "rail":
         _rect(slide, MARGIN, 1.0, 3.6, 5.4, fill=th["accent2"] if th["id"] == "02_corporate_navy" else th["surface"],
@@ -679,7 +727,14 @@ def b_stats(slide, th, S):
     st = S["sections"][1]["slides"][1]["stats"]
     P = "sections.1.slides.1.stats."
     _label(slide, th, MARGIN, 0.8, 6.0, "NUMBERS — 数字で見る")
-    if fam == "row":
+    if th.get("art3d"):
+        for i in range(3):
+            center = 2.65 + 4 * i
+            _tb(slide, center - 1.26, 3.0, 2.52, 1.1, st[i][0], th, th["font_h"], 44,
+                th["ink"], True, PP_ALIGN.CENTER, path=P + "%d.0" % i, role="stat_value")
+            _tb(slide, center - 1.9, 5.65, 3.8, 0.8, st[i][1], th, YG, 19,
+                th["muted"], False, PP_ALIGN.CENTER, path=P + "%d.1" % i, role="stat_label")
+    elif fam == "row":
         _hline(slide, MARGIN, 1.5, 11.9, th["accent"], 2.0, "deco:rule")
         xs = [MARGIN, 4.7, 8.7]
         for i in range(3):
@@ -734,11 +789,13 @@ def b_timeline(slide, th, S):
         _tb(slide, MARGIN, 1.15, 11.9, 0.8, tl["title"], th, th["font_h"], 34, th["ink"], True, PP_ALIGN.LEFT,
             path=P + "title", role="timeline_title")
     if fam == "row":
-        _hline(slide, MARGIN, 2.9, 11.9, th["accent"], 2.5, "deco:spine")
+        if not th.get("art3d"):
+            _hline(slide, MARGIN, 2.9, 11.9, th["accent"], 2.5, "deco:spine")
         xs = [MARGIN, 4.7, 8.7]
         for i in range(3):
             x = xs[i]
-            _rect(slide, x, 2.65, 0.5, 0.5, fill=th["accent"], name="deco:dot%d" % i, oval=True)
+            if not th.get("art3d"):
+                _rect(slide, x, 2.65, 0.5, 0.5, fill=th["accent"], name="deco:dot%d" % i, oval=True)
             _tb(slide, x, 3.35, 3.5, 0.5, ent[i][0], th, YG, 22, th["accent"], True, PP_ALIGN.LEFT,
                 path=P + "timeline.%d.0" % i, role="timeline_year")
             _tb(slide, x, 3.9, 3.5, 0.6, ent[i][1], th, YG, 20, th["ink"], True, PP_ALIGN.LEFT,
@@ -809,10 +866,11 @@ def b_closing(slide, th, S):
     elif th["id"] in ("02_corporate_navy", "05_midnight_tech"):
         _rect(slide, 0, 6.3, 13.333, 1.2, fill=th["accent2"], name="deco:band")
     _label(slide, th, MARGIN, 1.3, 5.0, "CLOSING — おわりに")
-    _tb(slide, 1.2, 2.0, 10.9, 2.6, S["closing_quote"], th, th["font_h"], 40, th["ink"], True, PP_ALIGN.CENTER,
+    quote_y = 2.65 if th.get("art3d") else 2.0
+    _tb(slide, 1.2, quote_y, 10.9, 1.95 if th.get("art3d") else 2.6, S["closing_quote"], th, th["font_h"], 40, th["ink"], True, PP_ALIGN.CENTER,
         path="closing_quote", role="closing_quote")
     _hline(slide, 6.1, 4.9, 1.1, th["accent"], 2.5, "deco:rule")
-    _tb(slide, 1.2, 5.3, 10.9, 0.6, "ご清聴ありがとうございました", th, YG, 18, th["muted"], False, PP_ALIGN.CENTER,
+    _tb(slide, 1.2, 5.05 if th.get("art3d") else 5.3, 10.9, 0.6, "ご清聴ありがとうございました", th, YG, 18, th["muted"], False, PP_ALIGN.CENTER,
         static="deco:thanks")
 
 
@@ -825,6 +883,11 @@ THEME_EN = {
     "11_calm_clinic": "CALM CLINIC", "12_startup_pitch": "STARTUP PITCH",
     "13_academic_burgundy": "ACADEMIC BURGUNDY", "14_friendly_classroom": "FRIENDLY CLASSROOM",
     "15_sakura_spring": "SAKURA SPRING",
+    "16_isometric_studio": "ISOMETRIC STUDIO",
+    "17_neon_prism_3d": "NEON PRISM 3D",
+    "18_aurora_glass": "AURORA GLASS",
+    "19_architect_blueprint": "ARCHITECT BLUEPRINT",
+    "20_kintsugi_depth": "KINTSUGI DEPTH",
 }
 
 
@@ -936,15 +999,25 @@ def main():
     args = ap.parse_args()
     os.makedirs(args.output_dir, exist_ok=True)
 
-    own_files = []
+    from design import _part_hashes
+    from zipfile import BadZipFile
+
     catalog = []
     for th in THEMES:
         prs = build_theme(th)
         fname = th["id"] + ".pptx"
         out = os.path.join(args.output_dir, fname)
-        prs.save(out)
-        own_files.append(fname)
-        print("wrote %s" % out)
+        # ZIP timestamps change on save even when all OPC parts are identical.
+        buffer = BytesIO()
+        prs.save(buffer)
+        try:
+            unchanged = _part_hashes(out) == _part_hashes(buffer)
+        except (FileNotFoundError, BadZipFile):
+            unchanged = False
+        if not unchanged:
+            with open(out, "wb") as f:
+                f.write(buffer.getvalue())
+            print("wrote %s" % out)
         catalog.append({
             "id": th["id"],
             "name": th["name"],

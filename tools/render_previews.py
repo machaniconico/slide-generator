@@ -3,11 +3,12 @@
 PPTX → PDF(LibreOffice)→ 画像(pymupdf)→ 合成(Pillow)の順で、次を生成する。
   templates/previews/<id>.png   全10枚の一覧(1600px 幅、2 列 × 5 段、見出しと 01〜10 の番号付き)
   templates/previews/catalog.png  全テンプレートの表紙一覧(2 列)
-  web/static/previews/<id>.png    Web 画面の表紙サムネイル(--web-covers 指定時のみ、864x486)
+  web/static/previews/<id>.png    Web 画面の表紙サムネイル(--web-covers または --premium 指定時、864x486)
 
-pymupdf と Pillow は製品の requirements.txt には入れていない(このツールを使う時だけ入れる)。
+--premium は同梱フォントと Pillow で立体背景の一覧と表紙を生成する。他のモードでは pymupdf が必要。
 LibreOffice の soffice は環境変数 SOFFICE で指定する(未指定なら PATH の soffice)。
 
+  python3 tools/render_previews.py --premium
   SOFFICE=/path/to/soffice python3 tools/render_previews.py --ids 11_calm_clinic 12_startup_pitch
   SOFFICE=... python3 tools/render_previews.py --catalog-only   # catalog.png だけ作り直す
   SOFFICE=... python3 tools/render_previews.py --web-covers --ids 11_calm_clinic
@@ -16,14 +17,15 @@ LibreOffice の soffice は環境変数 SOFFICE で指定する(未指定なら 
 Yu Gothic / Yu Mincho が無い環境では LibreOffice が代替フォントで描くため、字形は実機の PowerPoint と少し違う。
 """
 import argparse
+import base64
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+from io import BytesIO
 
-import pymupdf as fitz
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,7 +43,7 @@ SLIDE_W = (CANVAS_W - 2 * MARGIN - GAP) // 2  # 760
 SLIDE_H = SLIDE_W * 9 // 16                    # 427
 TOP = 58
 PITCH = 478
-NUMBER_WORDS = {10: "TEN", 15: "FIFTEEN"}
+NUMBER_WORDS = {10: "TEN", 15: "FIFTEEN", 20: "TWENTY"}
 
 
 def _font(size, bold=False):
@@ -71,6 +73,7 @@ def _convert(pptx_paths, workdir):
 def _pages(pdf_path, width):
     """PDF の各ページを幅 width の RGB 画像にする(2 倍で描いて縮小)。"""
     out = []
+    import pymupdf as fitz
     with fitz.open(pdf_path) as doc:
         for page in doc:
             zoom = 2.0 * width / page.rect.width
@@ -99,11 +102,91 @@ def _sheet(title, items, label_numbers):
     return sheet
 
 
+def _scene_pages(tid):
+    """Draw the native 3D layouts from their Web scene at twice thumbnail size."""
+    from web_app import build_scene
+
+    scene = build_scene(tid)
+    scale = 1728 / scene["width"]
+    for slide in scene["slides"]:
+        page = Image.new("RGB", (1728, 972), slide["background"])
+        draw = ImageDraw.Draw(page)
+        for el in slide["elements"]:
+            x, y, w, h = (el[k]*scale for k in ("x", "y", "w", "h"))
+            box = (x, y, x+w, y+h)
+            stroke = max(1, round((el.get("lineWidth") or 1)*scale))
+            if el["kind"] == "image":
+                raw = base64.b64decode(el["src"].split(",", 1)[1])
+                with Image.open(BytesIO(raw)) as img:
+                    page.paste(img.resize((round(w), round(h)), Image.Resampling.LANCZOS),
+                               (round(x), round(y)))
+            elif el["kind"] == "line":
+                draw.line(box, el["line"], stroke)
+            elif el["kind"] == "rect":
+                draw.rectangle(box, el["fill"], el["line"], stroke)
+            elif el["kind"] == "text":
+                family = "ShipporiMincho" if el["fontFamily"] == "Yu Mincho" else "NotoSansJP"
+                weight = "Bold" if el["bold"] else "Regular"
+                path = os.path.join(ROOT, "fonts", f"{family}-{weight}.ttf")
+                m = el["margins"]
+                left = x + m["l"]*scale
+                top = y + m["t"]*scale
+                width = w - (m["l"]+m["r"])*scale
+                height = h - (m["t"]+m["b"])*scale
+                size = round(el["fontSize"]*scale)
+                while True:
+                    font = ImageFont.truetype(path, size)
+                    lines = []
+                    for para in el["text"].split("\n"):
+                        line = ""
+                        for ch in para:
+                            if line and font.getlength(line+ch) > width:
+                                lines.append(line)
+                                line = ""
+                            line += ch
+                        lines.append(line)
+                    if len(lines)*size*1.25 <= height+1 or size <= 10*scale:
+                        break
+                    size -= 1
+                align = {"left": 0, "center": .5, "right": 1}[el["align"]]
+                for line in lines:
+                    offset = (width-font.getlength(line))*align
+                    draw.text((left+offset, top+size*.625), line, el["color"], font, anchor="lm")
+                    top += size*1.25
+            else:
+                raise ValueError(f"Unsupported 3D layout element {el['kind']}")
+        yield page.resize((864,486), Image.Resampling.LANCZOS)
+
+
+def _premium_previews(catalog):
+    sys.path.insert(0, ROOT)
+    from build_templates import THEMES
+
+    premium = {th["id"] for th in THEMES if th.get("art3d")}
+    covers = []
+    os.makedirs(WEB_PREVIEWS, exist_ok=True)
+    for entry in catalog:
+        tid = entry["id"]
+        path = os.path.join(WEB_PREVIEWS, tid + ".png")
+        if tid in premium:
+            items = []
+            for i, page in enumerate(_scene_pages(tid)):
+                if i == 0:
+                    page.save(path)
+                items.append((page.resize((SLIDE_W, SLIDE_H), Image.Resampling.LANCZOS), f"{i+1:02d}"))
+            _sheet(_label_for(entry), items, True).save(os.path.join(PREVIEWS, tid + ".png"))
+        with Image.open(path) as cover:
+            covers.append((cover.resize((SLIDE_W, SLIDE_H), Image.Resampling.LANCZOS), _label_for(entry)))
+    word = NUMBER_WORDS.get(len(catalog), str(len(catalog)))
+    _sheet(f"{word} PRESENTATION TEMPLATES", covers, False).save(os.path.join(PREVIEWS, "catalog.png"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ids", nargs="*", help="作り直す id(省略時は catalog の全件)")
     ap.add_argument("--catalog-only", action="store_true", help="catalog.png だけ作り直す")
     ap.add_argument("--web-covers", action="store_true", help="web/static/previews/<id>.png も作る")
+    ap.add_argument("--premium", action="store_true", help="Pillow と同梱フォントで立体背景の一覧と表紙を生成")
     args = ap.parse_args()
 
     with open(os.path.join(TEMPLATES, "catalog.json"), encoding="utf-8") as f:
@@ -115,6 +198,8 @@ def main():
             raise SystemExit("catalog に無い id です: %s" % tid)
 
     os.makedirs(PREVIEWS, exist_ok=True)
+    if args.premium:
+        return _premium_previews(catalog)
     with tempfile.TemporaryDirectory() as work:
         # 表紙一覧は全件の 1 枚目が要るので、catalog.png を作る時は全件変換する
         files = {e["id"]: os.path.join(TEMPLATES, e["file"]) for e in catalog}

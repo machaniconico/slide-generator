@@ -25,7 +25,7 @@ FILES = [
     "slidegen_version.py", "web_app.py",
     "generate_from_json.py", "generate_from_template.py",
     "native_templates.py", "build_templates.py",
-    "design.py", "animation.py",
+    "design.py", "animation.py", "visual_3d.py",
     "content.json", "content_schema.json",
     "templates/README.md", "templates/catalog.json",
     "fonts/README.md",

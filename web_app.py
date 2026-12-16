@@ -1,11 +1,13 @@
 """Local web UI backend for slide-generator (native templates only)."""
 
 import argparse
+import base64
 import copy
 import io
 import json
 import logging
 import os
+import sys
 import tempfile
 import threading
 import urllib.parse
@@ -16,6 +18,7 @@ from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 
 import animation
 import design as design_module
+import visual_3d
 from native_templates import parse_binding, validate_content
 from slidegen_version import __version__
 
@@ -52,9 +55,15 @@ CATEGORY_MAP = {
     "13_academic_burgundy": "minimal",
     "14_friendly_classroom": "creative",
     "15_sakura_spring": "creative",
+    "16_isometric_studio": "3d",
+    "17_neon_prism_3d": "3d",
+    "18_aurora_glass": "3d",
+    "19_architect_blueprint": "3d",
+    "20_kintsugi_depth": "3d",
 }
 
 CATEGORY_LABEL = {
+    "3d": "3D・立体",
     "business": "ビジネス",
     "minimal": "シンプル",
     "creative": "クリエイティブ",
@@ -67,8 +76,9 @@ SLIDE_LABELS = [
 ]
 
 _GEN_LOCK = threading.Lock()
-_SCENE_CACHE = {}   # (template_id, variant, accent, density) -> (mtime, scene)。dict の挿入順で最大 _SCENE_CACHE_MAX 件の LRU
+_SCENE_CACHE = {}   # (template_id, variant, accent, density) -> (mtime, scene, bytes)
 _SCENE_CACHE_MAX = 64
+_SCENE_CACHE_MAX_BYTES = 96 * 1024 * 1024
 _SCENE_LOCK = threading.Lock()
 
 app = Flask(__name__, static_folder=STATIC_DIR, static_url_path="/static")
@@ -281,8 +291,27 @@ def _anim_by_shape_id(slide):
     return {sid: gi for gi, ids in enumerate(animation.animation_groups(slide)) for sid in ids}
 
 
+def _scene_bytes(value):
+    """Estimate retained memory without encoding or copying base64 strings."""
+    size = sys.getsizeof(value)
+    if isinstance(value, dict):
+        size += sum(sys.getsizeof(k) + _scene_bytes(v) for k, v in value.items())
+    elif isinstance(value, list):
+        size += sum(_scene_bytes(v) for v in value)
+    return size
+
+
+def _copy_scene(value):
+    """Only JSON containers need independent copies for each request."""
+    if isinstance(value, dict):
+        return {k: _copy_scene(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_copy_scene(v) for v in value]
+    return value
+
+
 def build_scene(template_id, design=None):
-    """design の色・密度を反映したシーンを返す。キャッシュは (id, variant, accent, density) の LRU 64 件。
+    """design の色・密度を反映したシーンを返す。キャッシュは (id, variant, accent, density) の件数・容量制限付き LRU。
     animation は検証して design.animation に返すだけで、slides・キャッシュキーには影響しない。"""
     settings = design_module.normalize_design(design)
     idx = _catalog_index()
@@ -294,21 +323,23 @@ def build_scene(template_id, design=None):
     mtime = os.path.getmtime(path)
     key = (template_id, settings["variant"], settings["accent"], settings["density"])
     with _SCENE_LOCK:
-        cached = _SCENE_CACHE.get(key)
+        cached = _SCENE_CACHE.pop(key, None)
         if cached and cached[0] == mtime:
-            _SCENE_CACHE[key] = _SCENE_CACHE.pop(key)   # 末尾へ(最近使用)
-            scene = copy.deepcopy(cached[1])
-            scene["design"]["animation"] = settings["animation"]
-            return scene
-        with _GEN_LOCK:   # build_theme を生成と同時に走らせない
-            scene = _build_scene_uncached(path, settings)
-        _SCENE_CACHE.pop(key, None)
-        _SCENE_CACHE[key] = (mtime, scene)
-        while len(_SCENE_CACHE) > _SCENE_CACHE_MAX:
-            del _SCENE_CACHE[next(iter(_SCENE_CACHE))]
-        scene = copy.deepcopy(scene)
-        scene["design"]["animation"] = settings["animation"]
-        return scene
+            _SCENE_CACHE[key] = cached
+            scene = cached[1]
+        else:
+            with _GEN_LOCK:
+                scene = _build_scene_uncached(path, settings)
+            size = _scene_bytes(scene)
+            if size <= _SCENE_CACHE_MAX_BYTES:
+                _SCENE_CACHE[key] = (mtime, scene, size)
+                total = sum(entry[2] for entry in _SCENE_CACHE.values())
+                while len(_SCENE_CACHE) > _SCENE_CACHE_MAX or total > _SCENE_CACHE_MAX_BYTES:
+                    total -= _SCENE_CACHE.pop(next(iter(_SCENE_CACHE)))[2]
+
+    result = _copy_scene(scene)
+    result["design"]["animation"] = settings["animation"]
+    return result
 
 
 def _build_scene_uncached(path, settings):
@@ -334,6 +365,23 @@ def _build_scene_uncached(path, settings):
                 rot = float(shape.rotation or 0.0)
             except Exception:
                 rot = 0.0
+            if st_int == 13:  # picture
+                try:
+                    image = shape.image
+                    mime = image.content_type.lower()
+                    blob = image.blob
+                except Exception:
+                    # Linked pictures may have no embedded image part.
+                    continue
+                if not blob or mime not in {"image/png", "image/jpeg", "image/gif", "image/webp"}:
+                    continue
+                data = base64.b64encode(blob).decode("ascii")
+                elements.append({
+                    "kind": "image", "x": x, "y": y, "w": w, "h": h,
+                    "src": f"data:{mime};base64,{data}",
+                    "rotation": round(rot, 2),
+                })
+                continue
             if st_int == 9:  # connector line
                 lc, lw = _safe_line(shape)
                 elements.append({
@@ -612,14 +660,14 @@ def _origin_ok():
     return True
 
 
-def _guard_write():
+def _guard_write(*, content_type_error=415):
     if not _host_ok():
         return jsonify({"error": "ローカルからのリクエストのみ許可されています。"}), 403
     if not _origin_ok():
         return jsonify({"error": "外部オリジンからのリクエストは許可されていません。"}), 403
     ctype = (request.content_type or "").split(";")[0].strip().lower()
     if ctype != "application/json":
-        return jsonify({"error": "JSON形式で送信してください。"}), 415
+        return jsonify({"error": "JSON形式で送信してください。"}), content_type_error
     return None
 
 
@@ -682,6 +730,7 @@ def api_templates():
             "file": e.get("file", tid + ".pptx"),
             "cover": "/static/previews/%s.png" % tid,
             "slides": 10,
+            "art3d": bool(design_module._base_theme(tid).get("art3d")),
             "variants": design_module.variants_for(tid),
         })
     styles, colors = _load_style_names()
@@ -728,6 +777,42 @@ def api_scene(tid):
         return jsonify({"error": "デザインの指定に問題があります。",
                         "details": getattr(e, "details", [{"message": str(e)}])}), 400
     return jsonify(scene)
+
+
+@app.post("/api/templates/<tid>/stats-art")
+def api_stats_art(tid):
+    guard = _guard_write(content_type_error=400)
+    if guard:
+        return guard
+    if tid not in _catalog_index():
+        return jsonify({"error": "テンプレートが見つかりません。"}), 404
+    body, err = _json_body()
+    if err:
+        return err
+
+    from build_templates import SLIDE_KINDS
+    index = SLIDE_KINDS.index("stats")
+    if not design_module._base_theme(tid).get("art3d"):
+        return jsonify(art3d=False, src=None, slideIndex=index)
+
+    stats = body.get("stats") if isinstance(body, dict) else None
+    if not isinstance(stats, list) or len(stats) != 3:
+        return jsonify({"error": "stats は3件の配列で送信してください。"}), 400
+    try:
+        _check_limits(stats)
+    except ValueError as e:
+        return jsonify({"error": str(e), "details": e.details}), 400
+    try:
+        settings = design_module.normalize_design(body.get("design"))
+        palette, _ = design_module.resolve_theme(tid, settings)
+    except ValueError as e:
+        return jsonify({"error": "デザインの指定に問題があります。",
+                        "details": getattr(e, "details", [{"message": str(e)}])}), 400
+
+    ratios = visual_3d.parse_kpi_ratios(stats)
+    png = visual_3d.render_slide_art(palette, index, "stats", stats_values=ratios)
+    src = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    return jsonify(art3d=True, slideIndex=index, src=src, ratios=list(ratios))
 
 
 @app.post("/api/validate")

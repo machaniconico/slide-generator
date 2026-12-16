@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SLIDE STUDIO — ローカルワークスペース</title>
+<title>SLIDE STUDIO | ローカルワークスペース</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c34b28'/%3E%3Cpath d='M7 9h18v14H7z' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/styles.css">
 <link rel="stylesheet" href="/static/fonts.css">
@@ -19,12 +19,12 @@
     <p class="nav-label">ワークスペース</p>
     <nav class="nav">
       <button type="button" class="nav-item is-active" data-view="gallery" aria-current="page">
-        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="4" width="12" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 2h11v9" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-        テンプレート
+        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
+        <span class="nav-text">テンプレート</span>
       </button>
       <button type="button" class="nav-item" data-view="drafts">
-        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4h12v10H3z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 7.5h6M6 10.5h4" stroke="currentColor" stroke-width="1.6"/></svg>
-        下書き
+        <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5"/></svg>
+        <span class="nav-text">下書き</span>
       </button>
     </nav>
     <p class="sidebar-foot">ローカルワークスペース</p>
@@ -35,10 +35,10 @@
       <nav class="breadcrumb" aria-label="パンくず">
         <span id="crumb-top">テンプレート</span>
         <span class="crumb-sep" aria-hidden="true">/</span>
-        <span class="crumb-meta">templates</span>
+        <span class="crumb-meta">一覧</span>
       </nav>
       <span id="app-version" class="app-version" aria-label="バージョン"></span>
-      <button type="button" class="btn btn-ghost" id="help-open">使い方</button>
+      <button type="button" class="btn btn-ghost" id="help-open"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.4M12 17h.01"/></svg>使い方</button>
     </header>
 
     <a class="skip-link" href="#main">メインコンテンツへ移動</a>
@@ -74,7 +74,7 @@
 
       <section id="view-editor" class="view hidden" aria-label="編集">
         <button type="button" class="btn btn-ghost back" id="back-gallery">
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          <svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
           ギャラリーに戻る
         </button>
         <div class="editor-head">
@@ -84,14 +84,20 @@
           </div>
           <div class="editor-actions">
             <span class="save-status" id="save-status" role="status">保存済み</span>
-            <button type="button" class="btn btn-secondary" id="starter-restart">用途から作り直す</button>
-            <button type="button" class="btn btn-secondary" id="template-change">テンプレートを変更</button>
-            <button type="button" class="btn btn-secondary" id="import-json">JSONを取り込む</button>
-            <input type="file" id="import-file" accept="application/json,.json" hidden>
-            <button type="button" class="btn btn-secondary" id="export-json">JSONを保存</button>
-            <button type="button" class="btn btn-secondary" id="present-start" title="全画面でスライドショーを始めます。→ キーかクリックで進み、Esc で終わります。">▶ 発表</button>
-            <button type="button" class="btn btn-secondary" id="video-export">🎬 動画で書き出し</button>
-            <button type="button" class="btn btn-primary" id="export-pptx">PPTXを書き出す</button>
+            <div class="action-group action-utility" role="group" aria-label="テンプレートと下書きの操作">
+              <button type="button" class="btn btn-ghost" id="template-change"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4zM4 10h16M10 10v9"/></svg><span class="btn-text">テンプレート<wbr>を変更</span></button>
+              <button type="button" class="btn btn-ghost" id="starter-restart"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></svg><span class="btn-text">用途から<wbr>作り直す</span></button>
+              <button type="button" class="btn btn-ghost" id="import-json"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 14v6h14v-6"/></svg><span class="btn-text">JSONを<wbr>取り込む</span></button>
+              <input type="file" id="import-file" accept="application/json,.json" hidden>
+              <button type="button" class="btn btn-ghost" id="export-json"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M8 11l4 4 4-4M5 16v4h14v-4"/></svg><span class="btn-text">JSONを<wbr>保存</span></button>
+            </div>
+            <div class="action-main">
+              <div class="action-group action-present" role="group" aria-label="発表と動画">
+                <button type="button" class="btn btn-secondary" id="present-start" title="全画面でスライドショーを始めます。→ キーかクリックで進み、Esc で終わります。"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5l12 7-12 7z"/></svg>発表</button>
+                <button type="button" class="btn btn-secondary" id="video-export"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h13v12H3zM16 10l5-3v10l-5-3"/></svg><span class="btn-text">動画で<wbr>書き出し</span></button>
+              </div>
+              <button type="button" class="btn btn-primary" id="export-pptx"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="btn-label">PPTXを書き出す</span></button>
+            </div>
           </div>
         </div>
         <div id="validation-summary" class="validation-summary hidden" tabindex="-1" role="alert"></div>
@@ -99,86 +105,13 @@
           <span id="undo-text"></span>
           <button type="button" class="btn btn-secondary" id="undo-btn">前の内容に戻す</button>
         </div>
-        <details id="design-panel" class="design-panel" open>
-          <summary class="design-summary">
-            <span class="design-summary-title">デザイン設定</span>
-            <span id="design-summary-state" class="design-summary-state"></span>
-          </summary>
-          <div class="design-body">
-            <section class="design-sec" aria-labelledby="design-color-h">
-              <h2 id="design-color-h" class="design-h">色</h2>
-              <p class="design-help">配色を選びます。好きな差し色も足せます。</p>
-              <div id="design-variants" class="variant-grid" role="radiogroup" aria-labelledby="design-color-h"></div>
-              <p id="design-variant-help" class="design-help design-help-sel hidden"></p>
-              <div class="accent-row">
-                <label for="design-accent" class="accent-label">差し色</label>
-                <input type="color" id="design-accent" value="#c34b28" title="見出しや図形の差し色を好きな色に変えます">
-                <code id="design-accent-hex" class="accent-hex"></code>
-                <button type="button" class="btn btn-ghost btn-sm" id="design-accent-clear" title="差し色を、選んだ配色の標準の色に戻します">標準の色に戻す</button>
-              </div>
-              <p id="design-adjusted" class="design-adjusted hidden" role="status"></p>
-            </section>
-            <section class="design-sec" aria-labelledby="design-font-h">
-              <h2 id="design-font-h" class="design-h">書体</h2>
-              <p class="design-help">文字の雰囲気を選びます。</p>
-              <details class="advanced">
-              <summary title="スライドの文字の書体と色を変えます">書体・文字色を変える（任意）</summary>
-              <div class="field">
-                <label for="style-select">書体</label>
-                <select id="style-select"><option value="">テンプレート既定</option></select>
-                <details id="style-samples-wrap" class="style-samples-wrap">
-                <summary>見本から選ぶ</summary>
-                <div id="style-samples" class="style-samples" role="radiogroup" aria-label="書体の見本"></div>
-                </details>
-                <p id="style-source-note" class="help-note"></p>
-              </div>
-              <div class="field">
-                <label for="color-select">文字色</label>
-                <select id="color-select"><option value="">テンプレート既定</option></select>
-              </div>
-              </details>
-            </section>
-            <section class="design-sec" aria-labelledby="design-density-h">
-              <h2 id="design-density-h" class="design-h">密度</h2>
-              <p class="design-help">1ページに入れる文字の大きさと量です。</p>
-              <div class="seg seg-3" role="radiogroup" aria-labelledby="design-density-h">
-                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-density="relaxed" title="文字を大きめに、余白をゆったりとります。入る文字数は少なめです。">
-                  <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 2h16M3 8h16M3 14h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>ゆったり</button>
-                <button type="button" class="seg-btn" role="radio" aria-checked="true" data-design-density="standard" title="テンプレートの標準の密度です。">
-                  <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 2.5h16M3 6h16M3 9.5h16M3 13h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>標準</button>
-                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-density="compact" title="文字を小さめに、たくさん入れられます。">
-                  <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 1.5h16M3 4.5h16M3 7.5h16M3 10.5h16M3 13.5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>詰め</button>
-              </div>
-              <p id="design-density-help" class="design-help design-help-sel"></p>
-            </section>
-            <section class="design-sec" aria-labelledby="design-anim-h">
-              <h2 id="design-anim-h" class="design-h">動き</h2>
-              <p class="design-help">ページの切り替えと、内容の現れ方です。</p>
-              <div class="seg seg-2x2" role="radiogroup" aria-labelledby="design-anim-h">
-                <button type="button" class="seg-btn" role="radio" aria-checked="true" data-design-animation="none" title="動きをつけません。">なし</button>
-                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="subtle" title="ページの切り替えだけ、ふわっと変わります。">控えめ</button>
-                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="standard" title="切り替えに加えて、内容が順番に自動で現れます。（試験的：PowerPoint 実機での表示を検証中です）" data-experimental="PowerPoint 実機での表示を検証中です" aria-describedby="exp-note-anim">標準<span class="exp-badge" aria-hidden="true">試験的</span></button>
-                <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="presenter" title="クリックするたびに内容が1つずつ現れます。（試験的：PowerPoint 実機での表示を検証中です）" data-experimental="PowerPoint 実機での表示を検証中です" aria-describedby="exp-note-anim">発表向け<span class="exp-badge" aria-hidden="true">試験的</span></button>
-              </div>
-              <span id="exp-note-anim" class="visually-hidden">試験的：PowerPoint 実機での表示を検証中です</span>
-              <span id="exp-note-variant" class="visually-hidden">試験的：配色は最終調整中です</span>
-              <p id="design-anim-help" class="design-help design-help-sel"></p>
-              <button type="button" class="btn btn-secondary btn-sm" id="anim-play" title="いま表示しているページの動きを、プレビューで再生します。">▶ 動きを試す</button>
-              <p id="anim-play-note" class="design-help" role="status"></p>
-            </section>
-          </div>
-          <div class="design-foot">
-            <button type="button" class="btn btn-secondary btn-sm" id="design-reset" title="配色・差し色・密度・動きを、テンプレートの標準に戻します（書体は変わりません）。">デザインを標準に戻す</button>
-            <span class="design-foot-note">動きを選んで PPTX に書き出すと、PowerPoint のスライドショーでも動きが付きます(標準・発表向けは試験的: PowerPoint 実機で検証中)。</span>
-          </div>
-        </details>
         <div class="editor-grid">
           <nav class="rail" aria-label="スライドを選択" id="page-rail"></nav>
           <div class="preview-col">
             <div class="preview-bar">
-              <button type="button" class="btn btn-ghost" id="prev-slide">前へ</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="prev-slide"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>前へ</button>
               <p class="slide-counter" id="slide-counter" role="status"></p>
-              <button type="button" class="btn btn-ghost" id="next-slide">次へ</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="next-slide">次へ<svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
             </div>
             <div class="canvas-wrap">
               <svg id="canvas" viewBox="0 0 960 540" role="img" aria-label="スライドプレビュー"></svg>
@@ -190,6 +123,79 @@
               <ul id="quality-list"></ul>
             </details>
           </div>
+          <details id="design-panel" class="design-panel" open>
+            <summary class="design-summary">
+              <span class="design-summary-title">デザイン設定</span>
+              <span id="design-summary-state" class="design-summary-state"></span>
+            </summary>
+            <div class="design-body">
+              <section class="design-sec" aria-labelledby="design-color-h">
+                <h2 id="design-color-h" class="design-h">色</h2>
+                <p class="design-help">配色を選びます。好きな差し色も足せます。</p>
+                <div id="design-variants" class="variant-grid" role="radiogroup" aria-labelledby="design-color-h"></div>
+                <p id="design-variant-help" class="design-help design-help-sel hidden"></p>
+                <div class="accent-row">
+                  <label for="design-accent" class="accent-label">差し色</label>
+                  <input type="color" id="design-accent" value="#c34b28" title="見出しや図形の差し色を好きな色に変えます">
+                  <code id="design-accent-hex" class="accent-hex"></code>
+                  <button type="button" class="btn btn-ghost btn-sm" id="design-accent-clear" title="差し色を、選んだ配色の標準の色に戻します">標準の色に戻す</button>
+                </div>
+                <p id="design-adjusted" class="design-adjusted hidden" role="status"></p>
+              </section>
+              <section class="design-sec" aria-labelledby="design-font-h">
+                <h2 id="design-font-h" class="design-h">書体</h2>
+                <p class="design-help">文字の雰囲気を選びます。</p>
+                <details class="advanced">
+                <summary title="スライドの文字の書体と色を変えます">書体・文字色を変える（任意）</summary>
+                <div class="field">
+                  <label for="style-select">書体</label>
+                  <select id="style-select"><option value="">テンプレート既定</option></select>
+                  <details id="style-samples-wrap" class="style-samples-wrap">
+                  <summary>見本から選ぶ</summary>
+                  <div id="style-samples" class="style-samples" role="radiogroup" aria-label="書体の見本"></div>
+                  </details>
+                  <p id="style-source-note" class="help-note"></p>
+                </div>
+                <div class="field">
+                  <label for="color-select">文字色</label>
+                  <select id="color-select"><option value="">テンプレート既定</option></select>
+                </div>
+                </details>
+              </section>
+              <section class="design-sec" aria-labelledby="design-density-h">
+                <h2 id="design-density-h" class="design-h">密度</h2>
+                <p class="design-help">1ページに入れる文字の大きさと量です。</p>
+                <div class="seg seg-3" role="radiogroup" aria-labelledby="design-density-h">
+                  <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-density="relaxed" title="文字を大きめに、余白をゆったりとります。入る文字数は少なめです。">
+                    <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 2h16M3 8h16M3 14h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>ゆったり</button>
+                  <button type="button" class="seg-btn" role="radio" aria-checked="true" data-design-density="standard" title="テンプレートの標準の密度です。">
+                    <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 2.5h16M3 6h16M3 9.5h16M3 13h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>標準</button>
+                  <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-density="compact" title="文字を小さめに、たくさん入れられます。">
+                    <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M3 1.5h16M3 4.5h16M3 7.5h16M3 10.5h16M3 13.5h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>詰め</button>
+                </div>
+                <p id="design-density-help" class="design-help design-help-sel"></p>
+              </section>
+              <section class="design-sec" aria-labelledby="design-anim-h">
+                <h2 id="design-anim-h" class="design-h">動き</h2>
+                <p class="design-help">ページの切り替えと、内容の現れ方です。</p>
+                <div class="seg seg-2x2" role="radiogroup" aria-labelledby="design-anim-h">
+                  <button type="button" class="seg-btn" role="radio" aria-checked="true" data-design-animation="none" title="動きをつけません。">なし</button>
+                  <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="subtle" title="ページの切り替えだけ、ふわっと変わります。">控えめ</button>
+                  <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="standard" title="切り替えに加えて、内容が順番に自動で現れます。（試験的：PowerPoint 実機での表示を検証中です）" data-experimental="PowerPoint 実機での表示を検証中です" aria-describedby="exp-note-anim">標準<span class="exp-badge" aria-hidden="true">試験的</span></button>
+                  <button type="button" class="seg-btn" role="radio" aria-checked="false" data-design-animation="presenter" title="クリックするたびに内容が1つずつ現れます。（試験的：PowerPoint 実機での表示を検証中です）" data-experimental="PowerPoint 実機での表示を検証中です" aria-describedby="exp-note-anim">発表向け<span class="exp-badge" aria-hidden="true">試験的</span></button>
+                </div>
+                <span id="exp-note-anim" class="visually-hidden">試験的：PowerPoint 実機での表示を検証中です</span>
+                <span id="exp-note-variant" class="visually-hidden">試験的：配色は最終調整中です</span>
+                <p id="design-anim-help" class="design-help design-help-sel"></p>
+                <button type="button" class="btn btn-secondary btn-sm" id="anim-play" title="いま表示しているページの動きを、プレビューで再生します。"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5l12 7-12 7z"/></svg>動きを試す</button>
+                <p id="anim-play-note" class="design-help" role="status"></p>
+              </section>
+            </div>
+            <div class="design-foot">
+              <button type="button" class="btn btn-secondary btn-sm" id="design-reset" title="配色・差し色・密度・動きを、テンプレートの標準に戻します（書体は変わりません）。">デザインを標準に戻す</button>
+              <span class="design-foot-note">動きを選んで PPTX に書き出すと、PowerPoint のスライドショーでも動きが付きます(標準・発表向けは試験的: PowerPoint 実機で検証中)。</span>
+            </div>
+          </details>
           <div class="form-col">
             <form id="fields" novalidate></form>
           </div>
@@ -214,7 +220,7 @@
       <li>左のページ一覧から編集するページを選び、右の入力欄に入力します。入力は自動で保存されます。</li>
       <li>「JSONを取り込む」で保存した内容を読み込めます（900KiBまで）。取り込む前に内容を確認し、問題があれば適用しません。</li>
       <li>「デザイン設定」で配色・書体・密度・動きを選べます。「デザインを標準に戻す」でいつでも元に戻せます。</li>
-      <li>「▶ 発表」で全画面のスライドショーを始められます。→ ・ Space ・ クリックで進み、← で戻り、Esc で終わります。</li>
+      <li>「発表」で全画面のスライドショーを始められます。→ ・ Space ・ クリックで進み、← で戻り、Esc で終わります。</li>
       <li>「PPTXを書き出す」で10枚のPowerPointファイルをダウンロードします。</li>
     </ol>
     <p class="help-note">すべてこのパソコンの中で処理されます。外部サービスへの送信やアカウント登録は不要です。</p>
@@ -285,9 +291,10 @@
 <div id="present-stage" class="present-stage hidden" aria-label="発表モード" tabindex="-1">
   <p id="present-counter" class="present-counter" aria-live="polite"></p>
   <div id="present-viewport" class="present-viewport"></div>
+  <div class="present-progress" aria-hidden="true"><span id="present-progress"></span></div>
   <div class="present-bar">
-    <button type="button" class="present-btn" id="present-prev" aria-label="前へ（←）" title="前へ（←）">‹</button>
-    <button type="button" class="present-btn" id="present-next" aria-label="次へ（→）" title="次へ（→）">›</button>
+    <button type="button" class="present-btn" id="present-prev" aria-label="前へ（←）" title="前へ（←）"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" class="present-btn" id="present-next" aria-label="次へ（→）" title="次へ（→）"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
     <span class="present-hint">→ ・ Space ・ クリックで進む　← で戻る　Esc で終了</span>
     <button type="button" class="present-btn present-exit" id="present-exit">終了</button>
   </div>

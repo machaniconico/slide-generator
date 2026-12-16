@@ -1,9 +1,9 @@
-# 15種類のスライドテンプレート
+# 20種類のスライドテンプレート
 
 日本語向けの編集可能なPowerPointテンプレートです。各10枚、16:9。
 文字・図形はPowerPointで編集できます。写真や外部素材を必要としません。
 
-![15種類の表紙一覧](previews/catalog.png)
+![20種類の表紙一覧](previews/catalog.png)
 
 | ID / ファイル名 | テイスト | 主な用途 | 全10枚のプレビュー |
 |---|---|---|---|
@@ -22,6 +22,13 @@
 | [13_academic_burgundy.pptx](13_academic_burgundy.pptx) | 象牙白とワインレッド、明朝体の端正な組 | 学術・研究発表・講義 | [見る](previews/13_academic_burgundy.png) |
 | [14_friendly_classroom.pptx](14_friendly_classroom.pptx) | クリームとグリーン、陽だまりの黄 | 教育・研修・社内勉強会 | [見る](previews/14_friendly_classroom.png) |
 | [15_sakura_spring.pptx](15_sakura_spring.pptx) | 桜色とプラム、柔らかな色面 | 春の企画・新年度・暮らし | [見る](previews/15_sakura_spring.png) |
+| [16_isometric_studio.pptx](16_isometric_studio.pptx) | 白磁と青緑の立体建築 | 空間設計・製品紹介 | [見る](previews/16_isometric_studio.png) |
+| [17_neon_prism_3d.pptx](17_neon_prism_3d.pptx) | 黒曜石に輝く光のプリズム | 技術発表・イベント | [見る](previews/17_neon_prism_3d.png) |
+| [18_aurora_glass.pptx](18_aurora_glass.pptx) | 深い藍とオーロラのガラス層 | サービス・ビジョン紹介 | [見る](previews/18_aurora_glass.png) |
+| [19_architect_blueprint.pptx](19_architect_blueprint.pptx) | 紺地に浮かぶ建築透視図 | 設計レビュー・開発計画 | [見る](previews/19_architect_blueprint.png) |
+| [20_kintsugi_depth.pptx](20_kintsugi_depth.pptx) | 墨色と金の亀裂、明朝体 | 工芸・ブランド紹介 | [見る](previews/20_kintsugi_depth.png) |
+
+16〜20 の立体背景は各ページに埋め込んだ PNG 画像です。文字は個別に編集できます。
 
 ## 構成
 
@@ -51,7 +58,7 @@ python generate_from_json.py --input content.json --template 01_minimal_white --
 
 `--template` にはID、ファイル名、または一意に判別できる名前の一部を指定します。省略時は対応するテンプレートからランダムに選びます。
 
-この15種類は、指定しなければテンプレート本来のフォントと文字色を維持します。
+この20種類は、指定しなければテンプレート本来のフォントと文字色を維持します。
 `--style` / `--color`、またはJSONの `style` / `color` で文字のスタイルを変更できます。
 配色指定は文字色に適用され、背景と装飾の色はテンプレートに従います。
 
@@ -68,18 +75,18 @@ python build_templates.py
 python -m unittest discover -s tests -v
 ```
 
-プレビュー画像(`previews/` と Web 画面の表紙)の作り直しは開発用の `tools/render_previews.py` で行います(LibreOffice・pymupdf・Pillow が必要。製品の実行には不要で、配布 ZIP にも含まれません)。
+開発用の `python tools/render_previews.py --premium` で 16〜20 の一覧と Web 用の表紙を作り直せます。同梱フォントと Pillow を使い、既存の表紙を含む `previews/catalog.png` も更新します。全種類を PDF 経由で描画する場合は LibreOffice と pymupdf も必要です。開発用ツールは配布 ZIP に含まれません。
 
-ビルダーはこの15種類と `catalog.json` を再生成します。手動編集したPPTXを残す場合は別名で保存してください。
+ビルダーはこの20種類と `catalog.json` を再生成します。内容が同じ PPTX は上書きしません。手動編集したPPTXを残す場合は別名で保存してください。
 `python build_templates.py --output-dir <別フォルダ>` で別の場所にも作成できます。
 
 新規PPTXは `slide-generator:native-v1` という識別子と、選択ウィンドウに表示される `sg:` で始まる図形名でJSONの項目を結び付けています。JSON生成に使う場合はこの情報を維持してください。文字を直接編集するだけなら通常のPowerPointとして使えます。
 
-開発用の作業ディレクトリに、第三者由来のテンプレート(Canva 由来の SEO 資料など)が置かれていることがありますが、これらは販売物(配布 ZIP)に含まれず、サポート対象外です。`catalog.json` に載る上記15種類だけが製品のテンプレートです。
+開発用の作業ディレクトリに、第三者由来のテンプレート(Canva 由来の SEO 資料など)が置かれていることがありますが、これらは販売物(配布 ZIP)に含まれず、サポート対象外です。`catalog.json` に載る上記20種類だけが製品のテンプレートです。
 
 ## 検証
 
 2026-09-18(初回10種類)にpython-pptx 1.0.2 / LibreOffice 24.2.7.2で確認しました。
 テンプレート100枚、既存JSONからの生成100枚、文字数上限の入力からの生成100枚をPDFへ変換し、全テキストの残存を照合しています。
-自動テストは15種類すべてを対象に実行しています(件数は `catalog.json` から数えます)。
-一覧画像は実際のPPTXをレンダリングして作成しています。PowerPointデスクトップでの操作確認は未実施です。
+自動テストは20種類すべてを対象に実行しています(件数は `catalog.json` から数えます)。
+16〜20 の一覧画像は PPTX から読み取った Web プレビューの情報を使って描画しています。PowerPointデスクトップでの操作確認は未実施です。

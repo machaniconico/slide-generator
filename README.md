@@ -1,6 +1,6 @@
 # Slide Studio(slide-generator)
 
-JSON またはブラウザ上の編集画面から、**PowerPoint で編集できる PPTX スライド**を作るローカルツールです。15 種類のデザインテンプレートを収録し、入力した内容は外部へ送信されません(サーバーは `127.0.0.1` のみで待ち受けます)。
+JSON またはブラウザ上の編集画面から、**PowerPoint で編集できる PPTX スライド**を作るローカルツールです。20 種類のデザインテンプレートを収録し、入力した内容は外部へ送信されません(サーバーは `127.0.0.1` のみで待ち受けます)。
 
 バージョン: 1.1.0(`slidegen_version.py` / 変更履歴は [CHANGELOG.md](CHANGELOG.md))
 
@@ -48,7 +48,7 @@ python3 web_app.py --open
 
 ### 発表モード
 
-「▶ 発表」で、ブラウザ上でスライドショーを始められます。
+「発表」で、ブラウザ上でスライドショーを始められます。
 
 | 操作 | キー |
 |---|---|
@@ -104,6 +104,11 @@ python3 generate_from_json.py --variant alt1 --accent "#c34b28" --density compac
 | 13_academic_burgundy | アカデミック バーガンディ | 象牙白×ワインレッド、二重罫線(游明朝) |
 | 14_friendly_classroom | フレンドリー クラスルーム | クリーム×グリーン、角丸の色面とドット(游ゴシック) |
 | 15_sakura_spring | サクラ スプリング | 桜色×プラム、重なる円と花(游ゴシック) |
+| 16_isometric_studio | アイソメトリック スタジオ | 白磁と青緑の積層ブロック(游ゴシック) |
+| 17_neon_prism_3d | ネオン プリズム 3D | シアンとマゼンタのプリズムと光の波(游ゴシック) |
+| 18_aurora_glass | オーロラ グラス | 藍色のオーロラとすりガラス(游ゴシック) |
+| 19_architect_blueprint | アーキテクト ブループリント | 紺地の建築透視図と寸法線(游ゴシック) |
+| 20_kintsugi_depth | 金継ぎ デプス | 墨色の台座と金継ぎの球体(游明朝) |
 
 プレビュー画像は `templates/previews/`、各テンプレートの構成は [templates/README.md](templates/README.md) にあります。
 

@@ -660,6 +660,9 @@ def generate_presentation(template_path, content, output_name, style_name=None, 
             replace_text_keep_format(shape, text, role, preserve_size=True)
 
         fill_native_presentation(prs, content, _native_replace)
+        design_module.apply_stats_art(prs, template_path, settings,
+                                      content["sections"][1]["slides"][1]["stats"],
+                                      color_override=bool(color_name))
         # animation キーが無い(未指定)なら切替・登場効果に触らず、テンプレ・既存の指定を保つ
         if isinstance(raw_design, dict) and "animation" in raw_design:
             animation.apply_animation(prs, settings["animation"])

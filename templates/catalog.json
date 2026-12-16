@@ -283,5 +283,100 @@
       "timeline",
       "closing"
     ]
+  },
+  {
+    "id": "16_isometric_studio",
+    "name": "アイソメトリック スタジオ",
+    "file": "16_isometric_studio.pptx",
+    "style": "Yu Gothic / 白磁と青緑の立体建築",
+    "description": "白磁と青緑の立体建築。空間設計・製品紹介に。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "17_neon_prism_3d",
+    "name": "ネオン プリズム 3D",
+    "file": "17_neon_prism_3d.pptx",
+    "style": "Yu Gothic / 黒曜石に輝く光のプリズム",
+    "description": "黒曜石に輝く光のプリズム。技術発表やイベントに。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "18_aurora_glass",
+    "name": "オーロラ グラス",
+    "file": "18_aurora_glass.pptx",
+    "style": "Yu Gothic / 深い藍とオーロラのガラス層",
+    "description": "深い藍とオーロラのガラス層。サービスやビジョンの紹介に。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "19_architect_blueprint",
+    "name": "アーキテクト ブループリント",
+    "file": "19_architect_blueprint.pptx",
+    "style": "Yu Gothic / 紺地に浮かぶ建築透視図",
+    "description": "紺地に浮かぶ建築透視図。設計レビューや開発計画に。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
+  },
+  {
+    "id": "20_kintsugi_depth",
+    "name": "金継ぎ デプス",
+    "file": "20_kintsugi_depth.pptx",
+    "style": "Yu Mincho / 墨色と金の亀裂、明朝体",
+    "description": "墨色と金の亀裂、明朝体。工芸・ブランドの物語に。",
+    "slides": [
+      "cover",
+      "agenda",
+      "section",
+      "overview",
+      "section",
+      "cards",
+      "stats",
+      "section",
+      "timeline",
+      "closing"
+    ]
   }
 ]

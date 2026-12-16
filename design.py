@@ -59,6 +59,11 @@ _PALETTES = {
     "13_academic_burgundy": (("69243D", "44485A"), ("2A5754", "354B56"), ("F5B6C7", "A2B4D1")),
     "14_friendly_classroom": (("235A42", "735621"), ("315C85", "544370"), ("A4DAB3", "E8C779")),
     "15_sakura_spring": (("853651", "743853"), ("4B507F", "503655"), ("F2AAC6", "D98EAC")),
+    "16_isometric_studio": (("163657", "407D96"), ("79314C", "D87577"), ("57EEDC", "66ABFF")),
+    "17_neon_prism_3d": (("60B3FF", "945DFF"), ("FFBC62", "FF5C92"), ("164A71", "7F237D")),
+    "18_aurora_glass": (("8AC4FF", "7363E2"), ("FFA9CC", "FF805F"), ("185466", "513688")),
+    "19_architect_blueprint": (("91ADFF", "3681F2"), ("FFCE75", "FA8E48"), ("184578", "147390")),
+    "20_kintsugi_depth": (("F1A277", "B87538"), ("AFDDBF", "8FAD93"), ("674318", "875D2B")),
 }
 
 
@@ -331,3 +336,59 @@ def prepare_template(template_path, design) -> tuple[PresentationType, dict]:
     if settings["density"] != "standard":
         _apply_density(prs, settings["density"])
     return prs, adjusted
+
+
+def _check_stats_colors(prs, slide, art, theme):
+    """Keep legacy color overrides only where they contrast with the artwork."""
+    from PIL import Image
+    from pptx.dml.color import RGBColor
+
+    image = Image.open(BytesIO(art))
+    sx, sy = image.width / prs.slide_width, image.height / prs.slide_height
+    dark = _brightness(theme["bg"]) < _brightness(theme["ink"])
+    for shape in slide.shapes:
+        binding = parse_binding(shape.name)
+        if not binding or binding[1] not in ("stat_value", "stat_label"):
+            continue
+        box = (round(shape.left*sx), round(shape.top*sy),
+               round((shape.left+shape.width)*sx), round((shape.top+shape.height)*sy))
+        bounds = image.crop(box).getextrema()
+        bg = _brightness(tuple(pair[int(dark)] for pair in bounds))
+        for paragraph in shape.text_frame.paragraphs:
+            for run in paragraph.runs:
+                fg = _brightness(run.font.color.rgb)
+                if (fg/bg if dark else bg/fg) < _MIN_CONTRAST:
+                    key = "ink" if binding[1] == "stat_value" else "muted"
+                    run.font.color.rgb = RGBColor(*theme[key])
+
+
+def apply_stats_art(prs, template_path, settings, stats_items, *, color_override=False):
+    """Update only the native 3D stats picture, preserving shape IDs and layering."""
+    from build_templates import SLIDE_KINDS, THEMES
+
+    template_id = Path(template_path).stem
+    if not any(t["id"] == template_id and t.get("art3d") for t in THEMES):
+        return
+
+    from visual_3d import parse_kpi_ratios, render_slide_art
+
+    index = SLIDE_KINDS.index("stats")
+    if index >= len(prs.slides):
+        return
+    slide = prs.slides[index]
+    for shape in slide.shapes:
+        if shape.name != "deco:art3d":
+            continue
+        old_id = shape.element.blip_rId
+        if not old_id:
+            continue
+        theme, _ = resolve_theme(template_id, settings)
+        art = render_slide_art(theme, index, "stats", parse_kpi_ratios(stats_items))
+        _, new_id = slide.part.get_or_add_image_part(BytesIO(art))
+        if new_id != old_id:
+            shape.element.blipFill.blip.rEmbed = new_id
+            if old_id not in slide.element.xpath("//@r:embed"):
+                slide.part.drop_rel(old_id)
+        if color_override:
+            _check_stats_colors(prs, slide, art, theme)
+        break

@@ -402,3 +402,651 @@ test('final_invalid_scene_elements_are_rejected', () => {
   const x = DS.reduce(r.state, { type: 'response', gen: reqOf(r.steps[0]).gen, ok: true, scene: sl([null]) });
   assert.equal(x.effects[0].type, 'rejected'); assert.deepEqual(x.state.committed, DEF);
 });
+
+test('scene accepts embedded raster art and rejects external or malformed image sources', () => {
+  const image = { kind: 'image', x: 0, y: 0, w: 960, h: 540, src: 'data:image/png;base64,iVBORw0KGgo=' };
+  const scene = { width: 960, height: 540, slides: Array(10).fill({ elements: [image] }) };
+  assert.equal(DS.isValidScene(scene), true);
+  for (const src of [undefined, 'https://example.org/image.png', 'data:image/png;base64,', 'data:text/html;base64,AAAA']) {
+    image.src = src;
+    assert.equal(DS.isValidScene(scene), false);
+  }
+});
+
+test('image src requires non-empty, 4-character padded base64', () => {
+  const image = { kind: 'image', x: 0, y: 0, w: 960, h: 540, src: '' };
+  const scene = { width: 960, height: 540, slides: Array(10).fill({ elements: [image] }) };
+  const check = (payload) => { image.src = 'data:image/png;base64,' + payload; return DS.isValidScene(scene); };
+  for (const bad of ['A===', '', 'ABC', 'AB', 'A', '====', 'AA=A', 'AAAA=', 'AAAAA', 'AAAA\n']) {
+    assert.equal(check(bad), false, JSON.stringify(bad));
+  }
+  for (const good of ['AAAA', 'iVBORw0KGgo=', 'iVBORw==', 'iVBORw0K', 'A'.repeat(8 * 1024 * 1024)]) {
+    assert.equal(check(good), true, good.slice(0, 16) + ' (' + good.length + ')');
+  }
+  // 短い全パターンで、4 文字単位を書き下した厳密な正規表現と同じ判定になる
+  const strict = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})$/;
+  let payloads = [''];
+  for (let n = 0; n <= 8; n++) {
+    for (const s of payloads) assert.equal(check(s), strict.test(s), JSON.stringify(s));
+    payloads = payloads.flatMap((s) => [s + 'A', s + '=', s + '-']);
+  }
+});
+
+/* ---- 画面側の回帰テスト(DOM は最小の代役) ---- */
+const fs = require('node:fs');
+const path = require('node:path');
+const readStatic = (name) => fs.readFileSync(path.join(__dirname, '..', 'web', 'static', name), 'utf8');
+const importStatic = (name) => import('data:text/javascript;base64,' + Buffer.from(readStatic(name)).toString('base64'));
+/* app.js は読み込むと画面を組み立てるため、対象の関数だけを切り出して評価する */
+const slice = (src, from, to) => {
+  const a = src.indexOf(from), b = src.indexOf(to, a);
+  assert.ok(a >= 0 && b > a, 'source markers not found: ' + from);
+  return src.slice(a, b);
+};
+
+test('mini thumbnail caps long combining-character text and stays linear', async () => {
+  const { estWidth } = await importStatic('width_table.js');
+  const app = readStatic('app.js');
+  const source = slice(app, 'const THUMB_TEXT_MIN', 'function renderFields()')
+    + slice(app, 'const MIN_FIT_SIZE', 'function escColor')
+    + slice(app, 'function escColor', 'async function videoSource');
+  let measured = 0;
+  const counting = (text, size) => { measured += text.length; return estWidth(text, size); };
+  const nodes = [];
+  const fakeDocument = { createElementNS: (ns, tag) => { const n = { tag, textContent: '', setAttribute() {} }; nodes.push(n); return n; } };
+  const state = { content: { t: '' } };
+  const drawThumb = new Function('document', 'estWidth', 'getPath', 'state', 'SVGNS', 'shapeNode', source + '; return drawThumb;')(
+    fakeDocument, counting, (content, key) => content[key], state, '', () => ({}));
+  const svg = { firstChild: null, setAttribute() {}, appendChild() {} };
+  const scene = { width: 960, height: 540, slides: [{ background: '#ffffff', elements: [
+    { kind: 'text', binding: 't', x: 0, y: 0, w: 600, h: 200, fontSize: 40 },
+  ] }] };
+  for (const value of ['A' + '́'.repeat(20000), 'あ'.repeat(20000), 'a' + '\u{1F600}'.repeat(20000)]) {
+    state.content.t = value;
+    measured = 0;
+    nodes.length = 0;
+    drawThumb(svg, scene, 0);
+    assert.ok(measured < 100000, 'measured characters: ' + measured);
+    for (const n of nodes) {
+      assert.ok(n.textContent.length <= 240, 'line length ' + n.textContent.length);
+      assert.ok(!/[\uD800-\uDBFF]$/.test(n.textContent), 'split surrogate pair');
+    }
+  }
+});
+
+test('presenter wakes on focus and Tab, and removes those listeners on close', async () => {
+  const fakeTarget = () => {
+    const listeners = new Map(), classes = new Set();
+    return {
+      listeners, dataset: {},
+      classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) },
+      addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); },
+      removeEventListener(type, fn) { if (listeners.has(type)) listeners.get(type).delete(fn); },
+      emit(type, ev) { for (const fn of listeners.get(type) || []) fn(ev || {}); },
+      setAttribute() {}, removeAttribute() {}, focus() {}, appendChild() {}, remove() {},
+      style: { setProperty() {} },
+      querySelectorAll: () => [],
+    };
+  };
+  const stage = fakeTarget();
+  const parts = new Map();
+  stage.querySelector = (sel) => { if (!parts.has(sel)) parts.set(sel, fakeTarget()); return parts.get(sel); };
+  const saved = { window: globalThis.window, document: globalThis.document, AnimTimeline: globalThis.AnimTimeline };
+  const doc = Object.assign(fakeTarget(), { body: fakeTarget(), querySelector: () => null, createElement: fakeTarget, createElementNS: fakeTarget, fullscreenElement: null });
+  Object.assign(globalThis, { window: {}, document: doc, AnimTimeline: require('../web/static/anim_timeline.js') });
+  try {
+    const { createPresenter } = await importStatic('present.js');
+    const presenter = createPresenter({ stage, drawSlide() {} });
+    presenter.open({ width: 960, height: 540, slides: [{ elements: [] }] }, 'none', 0, null);
+    for (const [type, ev] of [['focusin', {}], ['keydown', { key: 'Tab' }]]) {
+      stage.classList.add('is-idle');
+      stage.emit(type, ev);
+      assert.equal(stage.classList.contains('is-idle'), false, type + ' must wake the bar');
+    }
+    presenter.close();
+    for (const [type, set] of stage.listeners) assert.equal(set.size, 0, 'listener left on stage: ' + type);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+test('styles keep the focused presenter bar visible and give the editor title a snug focus ring', () => {
+  const css = readStatic('styles.css');
+  const hide = css.indexOf('.present-stage.is-idle .present-bar, .present-stage.is-idle .present-counter { opacity: 0; }');
+  const show = css.indexOf('.present-stage.is-idle .present-bar:focus-within, .present-stage.is-idle .present-bar:hover { opacity: 1; pointer-events: auto; }');
+  assert.ok(hide >= 0 && show > hide);
+  assert.match(css, /#editor-title:focus, #editor-title:focus-visible \{ outline: none; \}/);
+  assert.match(css, /\.editor-head \.page-title \{[^}]*width: fit-content/);
+});
+
+test('video renderer survives an image that fails to decode and skips drawing it', async () => {
+  class FakeImage {
+    get complete() { return true; }
+    get naturalWidth() { return this.src === 'bad' ? 0 : 10; }
+    decode() { return this.src === 'good' ? Promise.resolve() : Promise.reject(new Error('EncodingError')); }
+  }
+  const saved = { Image: globalThis.Image, document: globalThis.document };
+  Object.assign(globalThis, { Image: FakeImage, document: { createElement: () => ({ getContext: () => ({}) }) } });
+  try {
+    const { createCanvasRenderer } = await importStatic('canvas_renderer.js');
+    // partial: 寸法は読めるがデコードに失敗する画像
+    const elements = ['bad', 'partial', 'good'].map((src) => ({ kind: 'image', src, x: 0, y: 0, w: 1, h: 1 }));
+    const draw = await createCanvasRenderer({ width: 960, height: 540, slides: [{ elements }] }, {});
+    const drawn = [];
+    const ctx = { canvas: { width: 960, height: 540 }, save() {}, restore() {}, scale() {}, fillRect() {}, drawImage: (img) => drawn.push(img.src) };
+    draw(ctx, 0, {});
+    assert.deepEqual(drawn, ['good']);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+/* ---- 3D KPI プレビュー(stats-art) ---- */
+
+const png = (body) => 'data:image/png;base64,' + body;
+const OLD_ART = png('AAAA'), NEW_ART = png('QkJCQg==');
+const statsScene = (elements) => ({
+  width: 960, height: 540,
+  slides: Array.from({ length: 10 }, (_, i) => ({ elements: i === DS.STATS_SLIDE_INDEX ? elements : [] })),
+});
+const image = (extra) => Object.assign({ kind: 'image', x: 0, y: 0, w: 960, h: 540, src: OLD_ART }, extra || {});
+
+test('stats art replaces only the stats slide picture, preferring deco:art3d', () => {
+  const text = { kind: 'text', x: 0, y: 0, w: 1, h: 1, text: '' };
+  const unnamed = statsScene([image(), text]);   // scene API の image 要素には name が無い
+  assert.equal(DS.applyStatsArtToScene(unnamed, DS.STATS_SLIDE_INDEX, NEW_ART), true);
+  assert.equal(unnamed.slides[6].elements[0].src, NEW_ART);
+  assert.deepEqual(unnamed.slides[6].elements[1], text);
+  assert.equal(DS.isValidScene(unnamed), true);
+
+  const named = statsScene([image(), image({ name: 'deco:art3d' })]);
+  assert.equal(DS.applyStatsArtToScene(named, DS.STATS_SLIDE_INDEX, NEW_ART), true);
+  assert.deepEqual(named.slides[6].elements.map((el) => el.src), [OLD_ART, NEW_ART]);
+});
+
+test('stats art is a no-op without a target picture (non-3D template, bad scene)', () => {
+  const flat = statsScene([{ kind: 'rect', x: 0, y: 0, w: 1, h: 1 }]);
+  const before = structuredClone(flat);
+  assert.equal(DS.applyStatsArtToScene(flat, DS.STATS_SLIDE_INDEX, NEW_ART), false);
+  assert.equal(DS.applyStatsArtToScene(flat, 99, NEW_ART), false);
+  assert.deepEqual(flat, before);
+  for (const scene of [null, undefined, {}, { slides: [] }]) {
+    assert.equal(DS.applyStatsArtToScene(scene, DS.STATS_SLIDE_INDEX, NEW_ART), false);
+  }
+});
+
+test('stats art rejects anything but a well-formed PNG data URL', () => {
+  const scene = statsScene([image()]);
+  const bad = [null, undefined, '', 123, 'https://example.com/a.png', 'javascript:alert(1)',
+    'data:image/jpeg;base64,AAAA', 'data:image/svg+xml;base64,AAAA', png(''), png('abc'), png('AA"A'), 'data:image/png,AAAA'];
+  for (const src of bad) assert.equal(DS.applyStatsArtToScene(scene, DS.STATS_SLIDE_INDEX, src), false, String(src));
+  assert.equal(scene.slides[6].elements[0].src, OLD_ART);
+});
+
+test('stats art tracker discards older responses, template switches and cancels', () => {
+  const tracker = DS.createStatsArtTracker();
+  const first = tracker.begin(T1);
+  assert.equal(tracker.isCurrent(first, T1), true);
+  const second = tracker.begin(T1);
+  assert.equal(tracker.isCurrent(first, T1), false, 'superseded by a newer request');
+  assert.equal(tracker.isCurrent(second, T1), true);
+  assert.equal(tracker.isCurrent(second, T2), false, 'template switched before the response');
+  tracker.cancel();
+  assert.equal(tracker.isCurrent(second, T1), false, 'cancelled');
+  assert.equal(tracker.isCurrent(null, T1), false);
+});
+
+test('stage tilt stays within 2.2deg, resets at once and obeys motion / pointer / press / selection guards', async () => {
+  const target = () => {
+    const listeners = new Map(), attrs = new Map(), props = new Map();
+    return {
+      listeners, attrs, props,
+      addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); },
+      removeEventListener(type, fn) { if (listeners.has(type)) listeners.get(type).delete(fn); },
+      emit(type, ev) { for (const fn of listeners.get(type) || []) fn(ev || {}); },
+      count() { return [...listeners.values()].reduce((n, set) => n + set.size, 0); },
+      setAttribute(k, v) { attrs.set(k, v); }, removeAttribute(k) { attrs.delete(k); },
+      style: { setProperty: (k, v) => props.set(k, v), removeProperty: (k) => props.delete(k) },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 100 }),
+    };
+  };
+  const media = { '(prefers-reduced-motion: reduce)': false, '(pointer: fine)': true };
+  let selected = '';
+  const win = Object.assign(target(), { matchMedia: (q) => ({ get matches() { return media[q]; } }) });
+  const doc = Object.assign(target(), { getSelection: () => ({ toString: () => selected }) });
+  const saved = {};
+  for (const k of ['window', 'document', 'AnimTimeline', 'requestAnimationFrame', 'cancelAnimationFrame']) saved[k] = globalThis[k];
+  Object.assign(globalThis, {
+    window: win, document: doc, AnimTimeline: require('../web/static/anim_timeline.js'),
+    requestAnimationFrame: (fn) => { fn(); return 0; }, cancelAnimationFrame() {},
+  });
+  try {
+    const { createStageTilt } = await importStatic('present.js');
+    const host = target();
+    const tilt = createStageTilt(host);
+    const move = (extra) => host.emit('pointermove', Object.assign({ pointerType: 'mouse', buttons: 0, clientX: 999, clientY: -50 }, extra || {}));
+    const flat = (why) => { assert.equal(host.attrs.has('data-tilting'), false, why); assert.equal(host.props.size, 0, why); };
+
+    move();
+    flat('disabled stage must not react');
+    tilt.setEnabled(true);
+    assert.equal(host.attrs.get('data-art3d'), 'true');
+    move();
+    assert.deepEqual(Object.fromEntries(host.props), { '--tilt-x': '2.2deg', '--tilt-y': '2.2deg', '--sheen-x': '100%', '--sheen-y': '0%' });
+
+    for (const [type, emitter] of [['pointerleave', host], ['pointerdown', host], ['blur', win]]) {
+      move();
+      emitter.emit(type);
+      flat(type + ' resets');
+    }
+    move({ buttons: 1 }); flat('button held');
+    move({ pointerType: 'touch' }); flat('touch');
+    media['(pointer: fine)'] = false; move(); flat('coarse pointer'); media['(pointer: fine)'] = true;
+    media['(prefers-reduced-motion: reduce)'] = true; move(); flat('reduced motion'); media['(prefers-reduced-motion: reduce)'] = false;
+    move(); selected = 'abc'; doc.emit('selectionchange'); flat('text selection'); selected = '';
+
+    move();
+    tilt.setEnabled(false);
+    flat('non-3D switch resets');
+    assert.equal(host.attrs.has('data-art3d'), false);
+    assert.equal(host.count() + doc.count() + win.count(), 0, 'listeners removed');
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+test('stats art arriving during a video export does not change the pictures the export preloaded', async () => {
+  const app = readStatic('app.js');
+  const live = statsScene([image()]);
+  const videoSource = new Function('DS', 'designStore', 'state', 'designOf', 'ensureScene', 'flushStatsArt', 'LINE_HEIGHT', 'fitSize', 'sceneKey',
+    slice(app, 'async function videoSource', 'function renderPreview()') + '; return videoSource;')(
+    DS, { settle: async () => {} }, { content: {}, templateId: T1, scenes: new Map() }, () => ({ density: 'standard' }), async () => live, async () => {}, {}, () => 0,
+    () => 'k');
+  class FakeImage {
+    get complete() { return true; }
+    get naturalWidth() { return 10; }
+    decode() { return Promise.resolve(); }
+  }
+  const saved = { Image: globalThis.Image, document: globalThis.document };
+  Object.assign(globalThis, { Image: FakeImage, document: { createElement: () => ({ getContext: () => ({}) }) } });
+  try {
+    const { createCanvasRenderer } = await importStatic('canvas_renderer.js');
+    const source = await videoSource();
+    const scene = await source.loadScene(source.templateId, source.design);
+    const draw = await createCanvasRenderer(scene, source);
+    const drawn = [];
+    const ctx = { canvas: { width: 960, height: 540 }, save() {}, restore() {}, scale() {}, fillRect() {}, drawImage: (img) => drawn.push(img.src) };
+    assert.equal(DS.applyStatsArtToScene(live, DS.STATS_SLIDE_INDEX, NEW_ART), true);
+    draw(ctx, DS.STATS_SLIDE_INDEX, {});
+    assert.deepEqual(drawn, [OLD_ART]);
+    assert.equal(scene.slides[DS.STATS_SLIDE_INDEX].elements[0].src, OLD_ART);
+    assert.equal(live.slides[DS.STATS_SLIDE_INDEX].elements[0].src, NEW_ART, 'the editor still gets the new art');
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+test('stats art swaps in copies and leaves the previous slide and elements untouched', () => {
+  const scene = statsScene([image()]);
+  const slide = scene.slides[DS.STATS_SLIDE_INDEX], elements = slide.elements, art = elements[0];
+  assert.equal(DS.applyStatsArtToScene(scene, DS.STATS_SLIDE_INDEX, NEW_ART), true);
+  assert.equal(art.src, OLD_ART);
+  assert.equal(elements[0], art);
+  assert.equal(slide.elements, elements);
+  const next = scene.slides[DS.STATS_SLIDE_INDEX];
+  assert.equal(next.elements[0].src, NEW_ART);
+  assert.equal(DS.applyStatsArtToScene(scene, DS.STATS_SLIDE_INDEX, NEW_ART), true);
+  assert.equal(scene.slides[DS.STATS_SLIDE_INDEX], next, 'same art again must not copy on every render');
+});
+
+/* app.js の stats-art 部分を、手動で進めるタイマーと差し替え可能な通信で動かす */
+const statsArtHarness = (opts = {}) => {
+  const app = readStatic('app.js');
+  const timers = new Map(), requests = [];
+  let timerId = 0;
+  const content = { value: '20%' };
+  const scenes = new Map([['scene', statsScene([image()])]]);
+  const art3d = { value: opts.art3d !== false };
+  const { syncStatsArt: sync, flushStatsArt: flush } = new Function('DS', 'state', 'isArt3d', 'designStore', 'getPath', 'sceneKey', 'postJson', 'showStatsArt', 'setTimeout', 'clearTimeout', 'console',
+    slice(app, 'const STATS_ART_DELAY_MS', '/* 届いた画像を今の画面へ') + '; return { syncStatsArt, flushStatsArt };')(
+    DS, { content, templateId: T1, scenes }, () => art3d.value, { state: { committed: {} } },
+    (c) => c.value, () => 'scene',
+    (url, body) => new Promise((resolve, reject) => requests.push({ resolve, reject, body })),
+    () => sync(),
+    (fn) => { timers.set(++timerId, fn); return timerId; }, (id) => timers.delete(id),
+    { warn() {} });
+  const elapse = () => {
+    const due = [...timers.values()];
+    timers.clear();
+    return due.map((fn) => fn());
+  };
+  const artSrc = () => scenes.get('scene').slides[DS.STATS_SLIDE_INDEX].elements[0].src;
+  return { content, sync, flush, elapse, requests, artSrc, art3d };
+};
+const okArt = { res: { ok: true, status: 200 }, data: { src: NEW_ART } };
+const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+
+test('a failed stats art request is retried when the same input is synced again', async () => {
+  const failures = {
+    'HTTP 503': (r) => r.resolve({ res: { ok: false, status: 503 }, data: null }),
+    'network error': (r) => r.reject(new TypeError('Failed to fetch')),
+    'abort': (r) => r.reject(abortError()),
+    'unparsable 200': (r) => r.resolve({ res: { ok: true, status: 200 }, data: null }),
+    'invalid src 200': (r) => r.resolve({ res: { ok: true, status: 200 }, data: { src: 'x' } }),
+  };
+  for (const [name, fail] of Object.entries(failures)) {
+    const h = statsArtHarness();
+    h.sync();
+    const [first] = h.elapse();
+    fail(h.requests[0]);
+    await first;
+    h.sync();
+    const [second] = h.elapse();
+    assert.equal(h.requests.length, 2, name);
+    h.requests[1].resolve(okArt);
+    await second;
+    h.sync();
+    h.elapse();
+    assert.equal(h.requests.length, 2, name + ': a successful result is cached');
+  }
+});
+
+test('a superseded stats art request does not release the newer pending one', async () => {
+  const h = statsArtHarness();
+  h.sync();
+  const [old] = h.elapse();
+  h.content.value = '30%';
+  h.sync();                          // 新しい組は待機中(まだ要求していない)
+  h.requests[0].reject(abortError());
+  await old;
+  h.sync();
+  const running = h.elapse();
+  assert.equal(running.length, 1);
+  assert.equal(h.requests.length, 2);
+  h.sync();                          // 要求中の同じ組は重ねて要求しない
+  assert.equal(h.elapse().length, 0);
+  h.requests[1].resolve(okArt);
+  await running[0];
+});
+
+test('a late failure of an old stats art request leaves the in-flight newer one alone', async () => {
+  const h = statsArtHarness();
+  h.sync();
+  const [old] = h.elapse();
+  h.content.value = '30%';
+  h.sync();
+  const [newer] = h.elapse();
+  h.requests[0].reject(new TypeError('Failed to fetch'));
+  await old;
+  h.sync();
+  assert.equal(h.elapse().length, 0);
+  assert.equal(h.requests.length, 2);
+  h.requests[1].resolve(okArt);
+  await newer;
+});
+
+/* ---- Astra R2 ブロッカー 1: 動画書き出しは待機中・要求中の KPI 画像を反映してから scene を写す ---- */
+const settledWithin = async (p) => {
+  let done = false;
+  p.then(() => { done = true; });
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  return done;
+};
+
+test('blocker_statsart_flush_sends_debounced_request_at_once_and_waits_for_it', async () => {
+  const h = statsArtHarness();
+  h.content.value = '100%';
+  h.sync();
+  const [first] = h.elapse();
+  h.requests[0].resolve({ res: { ok: true, status: 200 }, data: { src: OLD_ART } });
+  await first;
+  h.content.value = '15%';
+  h.sync();                                          // デバウンス中(まだ要求していない)
+  assert.equal(h.requests.length, 1);
+  const flushing = h.flush();
+  assert.equal(h.requests.length, 2, 'flush sends the debounced request without waiting for the timer');
+  assert.deepEqual(h.requests[1].body.stats[0][0], '15%');
+  assert.equal(await settledWithin(flushing), false, 'flush waits for the response');
+  h.requests[1].resolve(okArt);
+  await flushing;
+  assert.equal(h.artSrc(), NEW_ART, 'the 3D gauge matches the 15% text');
+  assert.equal(h.elapse().length, 0, 'no leftover debounced request');
+});
+
+test('blocker_statsart_flush_waits_for_in_flight_request', async () => {
+  const h = statsArtHarness();
+  h.content.value = '15%';
+  h.sync();
+  h.elapse();                                        // 要求中
+  const flushing = h.flush();
+  assert.equal(h.requests.length, 1, 'the in-flight request for the same input is not duplicated');
+  assert.equal(await settledWithin(flushing), false);
+  h.requests[0].resolve(okArt);
+  await flushing;
+  assert.equal(h.artSrc(), NEW_ART);
+});
+
+test('blocker_statsart_flush_replaces_stale_in_flight_request_with_latest_input', async () => {
+  const h = statsArtHarness();
+  h.content.value = '100%';
+  h.sync();
+  h.elapse();                                        // 100% を要求中(応答は来ないまま)
+  h.content.value = '15%';
+  const flushing = h.flush();
+  assert.equal(h.requests.length, 2);
+  assert.deepEqual(h.requests[1].body.stats[0][0], '15%');
+  h.requests[1].resolve(okArt);
+  await flushing;
+  assert.equal(h.artSrc(), NEW_ART);
+  h.requests[0].resolve({ res: { ok: true, status: 200 }, data: { src: png('Q0NDQw==') } });
+  await Promise.resolve();
+  assert.equal(h.artSrc(), NEW_ART, 'a late stale response does not overwrite the latest art');
+});
+
+test('blocker_statsart_flush_resolves_on_failure_cache_and_non_3d', async () => {
+  const fail = statsArtHarness();
+  fail.content.value = '15%';
+  const flushing = fail.flush();
+  fail.requests[0].resolve({ res: { ok: false, status: 400 }, data: null });
+  await flushing;                                    // reject しない
+  assert.equal(fail.artSrc(), OLD_ART, 'a failed request keeps the current picture');
+  const net = statsArtHarness();
+  const f2 = net.flush();
+  net.requests[0].reject(new TypeError('Failed to fetch'));
+  await f2;
+
+  const cached = statsArtHarness();
+  const f3 = cached.flush();
+  cached.requests[0].resolve(okArt);
+  await f3;
+  await cached.flush();
+  assert.equal(cached.requests.length, 1, 'a cached result needs no request');
+
+  const flat = statsArtHarness({ art3d: false });
+  await flat.flush();
+  assert.equal(flat.requests.length, 0);
+});
+
+test('blocker_statsart_video_loadScene_flushes_before_snapshot', async () => {
+  const app = readStatic('app.js');
+  const live = statsScene([image()]);
+  const order = [];
+  const videoSource = new Function('DS', 'designStore', 'state', 'designOf', 'ensureScene', 'flushStatsArt', 'LINE_HEIGHT', 'fitSize', 'sceneKey',
+    slice(app, 'async function videoSource', 'function renderPreview()') + '; return videoSource;')(
+    DS, { settle: async () => { order.push('settle'); } }, { content: {}, templateId: T1, scenes: new Map() }, () => ({ density: 'standard' }),
+    async () => { order.push('ensureScene'); return live; },
+    async () => { order.push('flush'); await Promise.resolve(); DS.applyStatsArtToScene(live, DS.STATS_SLIDE_INDEX, NEW_ART); },
+    {}, () => 0, () => 'k');
+  const source = await videoSource();
+  const scene = await source.loadScene(source.templateId, source.design);
+  assert.deepEqual(order, ['settle', 'ensureScene', 'flush']);
+  assert.equal(scene.slides[DS.STATS_SLIDE_INDEX].elements[0].src, NEW_ART, 'the snapshot carries the flushed art');
+  assert.notEqual(scene.slides[DS.STATS_SLIDE_INDEX], live.slides[DS.STATS_SLIDE_INDEX], 'still an isolated copy');
+  DS.applyStatsArtToScene(live, DS.STATS_SLIDE_INDEX, OLD_ART);
+  assert.equal(scene.slides[DS.STATS_SLIDE_INDEX].elements[0].src, NEW_ART, 'later art does not leak into the export');
+});
+
+/* ---- Astra R2 ブロッカー 2: 非文字列の binding は scene として拒否し、パス解決も落ちない ---- */
+test('blocker_non_string_binding_is_rejected_and_path_lookup_is_guarded', () => {
+  const sl = (el) => ({ width: 960, height: 540, slides: Array.from({ length: 10 }, (_, i) => ({ elements: i === 9 ? [el] : [] })) });
+  const text = { kind: 'text', x: 0, y: 0, w: 10, h: 10, text: '' };
+  for (const ok of [undefined, null, '', 'title_top', 'sections.1.slides.1.stats.0.0']) {
+    assert.equal(DS.isValidScene(sl({ ...text, binding: ok })), true, JSON.stringify(ok));
+  }
+  for (const bad of [1, 0, true, {}, ['title_top'], { split: () => [] }]) {
+    assert.equal(DS.isValidScene(sl({ ...text, binding: bad })), false, JSON.stringify(bad));
+  }
+  const r = run([sel('alt1')]);
+  const x = DS.reduce(r.state, { type: 'response', gen: reqOf(r.steps[0]).gen, ok: true, scene: sl({ ...text, binding: 1 }) });
+  assert.equal(x.effects[0].type, 'rejected');
+  assert.deepEqual(x.state.committed, DEF);
+
+  const app = readStatic('app.js');
+  const { getPath, setPath } = new Function(slice(app, 'function getPath(', '/* ---------- ') + '; return { getPath, setPath };')();
+  const content = { title_top: 'T', a: [{ b: 'x' }] };
+  assert.equal(getPath(content, 'a.0.b'), 'x');
+  for (const bad of [1, null, undefined, {}, ['a']]) {
+    assert.doesNotThrow(() => getPath(content, bad));
+    assert.equal(getPath(content, bad), '');
+    assert.equal(setPath(content, bad, 'v'), false);
+  }
+});
+
+/* ---- Astra R3 ブロッカー 1: 先読みと動画の loadScene が同じキーで並ぶと、動画だけ古い KPI 画像になる ---- */
+/* app.js の scene キャッシュ(sceneUrl 〜 ensureScene)と videoSource を、手動で応答させる fetch で動かす */
+function sceneHarness() {
+  const app = readStatic('app.js');
+  const fetches = [];
+  const fetch = (url) => new Promise((resolve) => fetches.push({ url, respond: (scene) => resolve({ ok: true, json: async () => scene }) }));
+  const state = { content: {}, templateId: T1, scenes: new Map(), lastScene: new Map() };
+  const art = { flush: async () => {} };
+  const api = new Function('DS', 'state', 'fetch', 'DESIGN_DEFAULT', 'designStore', 'designOf', 'flushStatsArt', 'LINE_HEIGHT', 'fitSize',
+    slice(app, 'function sceneUrl(', 'function currentScene()')
+    + slice(app, 'async function videoSource', 'function renderPreview()')
+    + '; return { sceneKey, ensureScene, videoSource };')(
+    DS, state, fetch, DS.DEFAULT, { settle: async () => {} }, () => DEF, () => art.flush(), {}, () => 0);
+  return { ...api, state, fetches, art };
+}
+const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
+
+test('blocker_r3_prefetch_and_video_loadScene_share_one_scene_fetch', async () => {
+  const h = sceneHarness();
+  const key = h.sceneKey(T1, DEF);
+  const prefetch = h.ensureScene(T1, DEF);                  // 先読み(応答待ち)
+  const source = await h.videoSource();
+  h.art.flush = async () => {                                // stats-art は応答時点のキャッシュの scene に反映する
+    DS.applyStatsArtToScene(h.state.scenes.get(key), DS.STATS_SLIDE_INDEX, NEW_ART);
+  };
+  const exported = source.loadScene(T1, DEF);                // 同じキーで動画書き出しが並ぶ
+  await flushMicrotasks();
+  assert.equal(h.fetches.length, 1, 'the same key must not be fetched twice while in flight');
+  h.fetches[0].respond(statsScene([image()]));
+  const [pre, snap] = await Promise.all([prefetch, exported]);
+  assert.equal(h.state.scenes.get(key), pre, 'the cache keeps the one scene both callers got');
+  assert.equal(pre.slides[DS.STATS_SLIDE_INDEX].elements[0].src, NEW_ART);
+  assert.equal(snap.slides[DS.STATS_SLIDE_INDEX].elements[0].src, NEW_ART, 'the video gets the latest KPI art');
+  // 取得後は同じキーで再取得しない・失敗した取得は次の呼び出しでやり直せる
+  assert.equal(await h.ensureScene(T1, DEF), pre);
+  assert.equal(h.fetches.length, 1);
+});
+
+test('blocker_r3_video_loadScene_snapshots_the_latest_cached_scene_after_flush', async () => {
+  // 「動画取得 → 先読み → stats-art」の順: flush 中にキャッシュが新しい scene へ替わり、stats-art はそちらに入る
+  const h = sceneHarness();
+  const key = h.sceneKey(T1, DEF);
+  const stale = statsScene([image()]);
+  h.state.scenes.set(key, stale);
+  const fresh = statsScene([image()]);
+  h.art.flush = async () => {
+    await Promise.resolve();
+    h.state.scenes.set(key, fresh);
+    DS.applyStatsArtToScene(h.state.scenes.get(key), DS.STATS_SLIDE_INDEX, NEW_ART);
+  };
+  const source = await h.videoSource();
+  const snap = await source.loadScene(T1, DEF);
+  assert.equal(stale.slides[DS.STATS_SLIDE_INDEX].elements[0].src, OLD_ART);
+  assert.equal(snap.slides[DS.STATS_SLIDE_INDEX].elements[0].src, NEW_ART, 'not the stale scene the fetch returned');
+  assert.notEqual(snap.slides[DS.STATS_SLIDE_INDEX], fresh.slides[DS.STATS_SLIDE_INDEX], 'still an isolated copy');
+});
+
+test('blocker_r3_failed_scene_fetch_is_not_shared_forever', async () => {
+  const h = sceneHarness();
+  const first = h.ensureScene(T1, DEF);
+  await flushMicrotasks();
+  h.fetches[0].respond({ width: 960, height: 540, slides: [] });   // 形が不正 → 拒否
+  await assert.rejects(first, /invalid scene/);
+  const second = h.ensureScene(T1, DEF);
+  await flushMicrotasks();
+  assert.equal(h.fetches.length, 2, 'a rejected fetch is retried, not reused');
+  h.fetches[1].respond(statsScene([image()]));
+  assert.ok(await second);
+});
+
+/* ---- Astra R3 ブロッカー 2: fontSize: 1e16 で fitSize の s -= 0.5 が進まず止まらない ---- */
+test('blocker_r3_huge_font_size_is_rejected_and_fitSize_terminates', async () => {
+  const sl = (el) => ({ width: 960, height: 540, slides: Array.from({ length: 10 }, (_, i) => ({ elements: i === 9 ? [el] : [] })) });
+  const text = { kind: 'text', text: 'A', x: 0, y: 0, w: 10, h: 10 };
+  const runEl = (fontSize) => ({ ...text, paragraphs: [{ runs: [{ text: 'A', fontSize }] }] });
+  for (const ok of [undefined, null, 0.5, 18, DS.MAX_FONT_SIZE]) {
+    assert.equal(DS.isValidScene(sl({ ...text, fontSize: ok })), true, 'el ' + String(ok));
+    assert.equal(DS.isValidScene(sl(runEl(ok))), true, 'run ' + String(ok));
+  }
+  for (const bad of [1e16, DS.MAX_FONT_SIZE + 0.5, Infinity, -Infinity, NaN, 0, -1, '18', true, {}]) {
+    assert.equal(DS.isValidScene(sl({ ...text, fontSize: bad })), false, 'el ' + String(bad));
+    assert.equal(DS.isValidScene(sl(runEl(bad))), false, 'run ' + String(bad));
+  }
+  const r = run([sel('alt1')]);
+  const x = DS.reduce(r.state, { type: 'response', gen: reqOf(r.steps[0]).gen, ok: true, scene: sl({ ...text, fontSize: 1e16 }) });
+  assert.equal(x.effects[0].type, 'rejected');
+  assert.deepEqual(x.state.committed, DEF);
+
+  // 検査をすり抜けた値でも fitSize は有限回で終わる(上限は design_state.js と同じ)
+  const { estWidth } = await importStatic('width_table.js');
+  const app = readStatic('app.js');
+  assert.equal(Number(/const MAX_FIT_SIZE = (\d+)/.exec(app)[1]), DS.MAX_FONT_SIZE);
+  let calls = 0;
+  const counting = (t, s) => { calls += 1; if (calls > 100000) throw new Error('fitSize does not terminate'); return estWidth(t, s); };
+  const fitSize = new Function('estWidth', slice(app, 'const MIN_FIT_SIZE', 'function escColor') + '; return fitSize;')(counting);
+  for (const base of [1e16, Number.MAX_VALUE, Infinity, NaN, -5, 0, undefined, '1e16']) {
+    calls = 0;
+    const size = fitSize(10, 10, 'A', base, 1.25);
+    assert.ok(Number.isFinite(size) && size > 0 && size <= DS.MAX_FONT_SIZE, String(base) + ' -> ' + size);
+  }
+  assert.equal(fitSize(600, 200, 'A', 40, 1.25), 40, 'normal sizes are unchanged');
+});
+
+/* ---- Astra R4 の回帰 ---- */
+test('astra_r4_template_400_with_animation_only_design_fails_without_rerequest', () => {
+  // 動きだけ変えた design は「標準 + 同じ動き」と同一。400 で同じ要求を繰り返さず失敗として知らせる
+  let r = DS.reduce(DS.initial(T1, { animation: 'subtle' }), { type: 'templateSelect', templateId: T2 });
+  assert.deepEqual(tReq(r).design, DS.normalize({ animation: 'subtle' }));
+  r = DS.reduce(r.state, t400(tReq(r).seq));
+  assert.equal(tReq(r), undefined, 'no re-request with the identical design');
+  assert.deepEqual(r.effects, [{ type: 'templateFailed', templateId: T2, message: 'x' }]);
+  assert.equal(r.state.pendingTemplate, null);
+  assert.equal(r.state.templateId, T1);
+});
+
+test('astra_r4_run_text_must_be_string_when_present', () => {
+  const sl = (elements) => ({ width: 960, height: 540, slides: Array.from({ length: 10 }, () => ({ elements })) });
+  const txt = (runs) => ({ kind: 'text', x: 0, y: 0, w: 10, h: 10, paragraphs: [{ runs }] });
+  for (const runs of [[{ text: 'a' }], [{ text: '' }], [{ text: 'a' }, { text: 'b' }]]) {
+    assert.equal(DS.isValidScene(sl([txt(runs)])), true, JSON.stringify(runs));
+  }
+  // canvas_renderer.js の for (const ch of run.text) で TypeError になる形はすべて拒否する
+  for (const runs of [[{ text: 42 }], [{ text: 'a' }, { text: {} }], [{ text: ['a'] }], [{ text: true }], [{ text: null }], [{}], [{ text: undefined }]]) {
+    assert.equal(DS.isValidScene(sl([txt(runs)])), false, JSON.stringify(runs));
+  }
+  // el.text: あるなら文字列。段落なし(省略・null・空配列)の text 要素は binding が無ければ el.text 必須
+  const box = (extra) => ({ kind: 'text', x: 0, y: 0, w: 10, h: 10, ...extra });
+  for (const extra of [{ text: 'a' }, { text: '' }, { text: 'a', paragraphs: [] }, { binding: 'title' }, { binding: 'title', paragraphs: null }, { paragraphs: [{ runs: [{ text: 'a' }] }] }]) {
+    assert.equal(DS.isValidScene(sl([box(extra)])), true, JSON.stringify(extra));
+  }
+  for (const extra of [{ text: 42 }, { text: null }, { text: {} }, {}, { paragraphs: [] }, { paragraphs: null }, { text: 42, paragraphs: [{ runs: [{ text: 'a' }] }] }]) {
+    assert.equal(DS.isValidScene(sl([box(extra)])), false, JSON.stringify(extra));
+  }
+  // 図形でも text があるなら文字列に限る(省略は可)
+  const rect = (extra) => ({ kind: 'rect', x: 0, y: 0, w: 10, h: 10, ...extra });
+  assert.equal(DS.isValidScene(sl([rect({})])), true);
+  assert.equal(DS.isValidScene(sl([rect({ text: 42 })])), false);
+});
